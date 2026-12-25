@@ -1,0 +1,1324 @@
+(() => {
+  const STORAGE_KEY = "micartera_pwa_state_v1";
+  const INCOME_COLOR = "#00A878";
+  const EXPENSE_COLOR = "#E5484D";
+  const WARNING_COLOR = "#F59E0B";
+  const ACCENT_COLOR = "#0F766E";
+
+  const CURRENCIES = [
+    { code: "EUR", name: "Euro (€)" },
+    { code: "USD", name: "Dólar estadounidense ($)" },
+    { code: "GBP", name: "Libra esterlina (£)" },
+    { code: "MXN", name: "Peso mexicano (MX$)" },
+    { code: "ARS", name: "Peso argentino (ARS$)" },
+    { code: "COP", name: "Peso colombiano (COP$)" },
+    { code: "CLP", name: "Peso chileno (CLP$)" },
+    { code: "CHF", name: "Franco suizo (CHF)" }
+  ];
+
+  const DEFAULT_CATEGORIES = [
+    { id: "c-food", name: "Alimentación", emoji: "🛒", color: "#FF9F0A", kind: "expense" },
+    { id: "c-home", name: "Vivienda", emoji: "🏠", color: "#5E5CE6", kind: "expense" },
+    { id: "c-car", name: "Transporte", emoji: "🚗", color: "#0A84FF", kind: "expense" },
+    { id: "c-dine", name: "Restaurantes", emoji: "🍽️", color: "#FF6B6B", kind: "expense" },
+    { id: "c-fun", name: "Ocio", emoji: "🎮", color: "#AF52DE", kind: "expense" },
+    { id: "c-health", name: "Salud", emoji: "❤️", color: "#FF2D55", kind: "expense" },
+    { id: "c-subs", name: "Suscripciones", emoji: "🔄", color: "#30B0C7", kind: "expense" },
+    { id: "c-shop", name: "Compras", emoji: "🛍️", color: "#A2845E", kind: "expense" },
+    { id: "c-util", name: "Suministros", emoji: "⚡", color: "#F59E0B", kind: "expense" },
+    { id: "c-other-e", name: "Otros gastos", emoji: "•••", color: "#636E72", kind: "expense" },
+    { id: "c-salary", name: "Nómina", emoji: "💼", color: "#00B894", kind: "income" },
+    { id: "c-free", name: "Freelance", emoji: "💻", color: "#34C759", kind: "income" },
+    { id: "c-inv", name: "Inversiones", emoji: "📈", color: "#0A84FF", kind: "income" },
+    { id: "c-other-i", name: "Otros ingresos", emoji: "➕", color: "#30B0C7", kind: "income" }
+  ];
+
+  function uid(prefix = "id") {
+    return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+  }
+
+  function isoDate(monthsAgo, day) {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth() - monthsAgo, Math.min(day, 28), 12, 0, 0).toISOString();
+  }
+
+  function daysFromNowISO(days) {
+    const d = new Date();
+    d.setHours(12, 0, 0, 0);
+    d.setDate(d.getDate() + days);
+    return d.toISOString();
+  }
+
+  function buildSeedState() {
+    const now = new Date();
+    const transactions = [];
+    for (let m = 0; m <= 5; m++) {
+      transactions.push(
+        { id: uid("tx"), title: "Nómina mensual", amount: 2450, type: "income", date: isoDate(m, 1), categoryId: "c-salary", note: "" },
+        { id: uid("tx"), title: "Alquiler piso", amount: 850, type: "expense", date: isoDate(m, 2), categoryId: "c-home", note: "" },
+        { id: uid("tx"), title: "Supermercado semanal", amount: 94.4 + m * 6, type: "expense", date: isoDate(m, 5), categoryId: "c-food", note: "" },
+        { id: uid("tx"), title: "Frutería y mercado", amount: 48.2 + (m % 2) * 8, type: "expense", date: isoDate(m, 14), categoryId: "c-food", note: "" },
+        { id: uid("tx"), title: "Luz e Internet", amount: 78.5 + (m === 1 ? 19 : 0), type: "expense", date: isoDate(m, 8), categoryId: "c-util", note: "" },
+        { id: uid("tx"), title: "Abono transporte", amount: 38, type: "expense", date: isoDate(m, 6), categoryId: "c-car", note: "" },
+        { id: uid("tx"), title: "Cena con amigos", amount: 52 + (m % 3) * 18, type: "expense", date: isoDate(m, 16), categoryId: "c-dine", note: "" },
+        { id: uid("tx"), title: "Netflix", amount: 12.99, type: "expense", date: isoDate(m, 10), categoryId: "c-subs", note: "" },
+        { id: uid("tx"), title: "Spotify Premium", amount: 10.99, type: "expense", date: isoDate(m, 12), categoryId: "c-subs", note: "" }
+      );
+    }
+    transactions.push(
+      { id: uid("tx"), title: "Proyecto freelance", amount: 380, type: "income", date: isoDate(0, 11), categoryId: "c-free", note: "Diseño web" },
+      { id: uid("tx"), title: "Gimnasio", amount: 39.9, type: "expense", date: isoDate(0, 4), categoryId: "c-health", note: "" },
+      { id: uid("tx"), title: "Cine y palomitas", amount: 24.5, type: "expense", date: isoDate(0, 19), categoryId: "c-fun", note: "" },
+      { id: uid("tx"), title: "Compra supermercado", amount: 146.2, type: "expense", date: isoDate(0, 21), categoryId: "c-food", note: "" },
+      { id: uid("tx"), title: "Restaurante japonés", amount: 76.0, type: "expense", date: isoDate(0, 22), categoryId: "c-dine", note: "" },
+      { id: uid("tx"), title: "Zapatillas deporte", amount: 89.95, type: "expense", date: isoDate(0, 18), categoryId: "c-shop", note: "" }
+    );
+
+    const m = now.getMonth() + 1;
+    const y = now.getFullYear();
+    return {
+      currency: "EUR",
+      theme: "auto",
+      categories: JSON.parse(JSON.stringify(DEFAULT_CATEGORIES)),
+      transactions,
+      budgets: [
+        { id: uid("b"), categoryId: "c-food", limit: 320, threshold: 0.8, month: m, year: y, recurring: true },
+        { id: uid("b"), categoryId: "c-dine", limit: 120, threshold: 0.8, month: m, year: y, recurring: true },
+        { id: uid("b"), categoryId: "c-fun", limit: 120, threshold: 0.8, month: m, year: y, recurring: true },
+        { id: uid("b"), categoryId: "c-car", limit: 90, threshold: 0.8, month: m, year: y, recurring: true },
+        { id: uid("b"), categoryId: "c-subs", limit: 60, threshold: 0.8, month: m, year: y, recurring: true },
+        { id: uid("b"), categoryId: "c-home", limit: 900, threshold: 0.8, month: m, year: y, recurring: true }
+      ],
+      goals: [
+        {
+          id: uid("g"), name: "Fondo de emergencia", target: 6000, current: 3850,
+          deadline: daysFromNowISO(240), emoji: "🛡️", color: "#00B894",
+          note: "Equivalente a 4 meses de gastos básicos",
+          contributions: [
+            { id: uid("gc"), amount: 600, date: isoDate(1, 2), note: "Aportación mensual" },
+            { id: uid("gc"), amount: 500, date: isoDate(0, 2), note: "Aportación mensual" }
+          ]
+        },
+        {
+          id: uid("g"), name: "Viaje a Japón", target: 3200, current: 1450,
+          deadline: daysFromNowISO(320), emoji: "✈️", color: "#0A84FF",
+          note: "Vuelos y hoteles",
+          contributions: [{ id: uid("gc"), amount: 350, date: isoDate(0, 3), note: "Ahorro viaje" }]
+        },
+        {
+          id: uid("g"), name: "Nuevo portátil", target: 1500, current: 1120,
+          deadline: daysFromNowISO(120), emoji: "💻", color: "#5E5CE6",
+          note: "",
+          contributions: [{ id: uid("gc"), amount: 220, date: isoDate(0, 12), note: "Extra freelance" }]
+        }
+      ],
+      recurring: [
+        { id: uid("r"), title: "Nómina mensual", amount: 2450, type: "income", frequency: "monthly", nextDue: daysFromNowISO(7), active: true, isSubscription: false, categoryId: "c-salary" },
+        { id: uid("r"), title: "Alquiler piso", amount: 850, type: "expense", frequency: "monthly", nextDue: daysFromNowISO(8), active: true, isSubscription: false, categoryId: "c-home" },
+        { id: uid("r"), title: "Netflix", amount: 12.99, type: "expense", frequency: "monthly", nextDue: daysFromNowISO(2), active: true, isSubscription: true, categoryId: "c-subs" },
+        { id: uid("r"), title: "Spotify Premium", amount: 10.99, type: "expense", frequency: "monthly", nextDue: daysFromNowISO(11), active: true, isSubscription: true, categoryId: "c-subs" },
+        { id: uid("r"), title: "iCloud+ 2TB", amount: 9.99, type: "expense", frequency: "monthly", nextDue: daysFromNowISO(15), active: true, isSubscription: true, categoryId: "c-subs" },
+        { id: uid("r"), title: "Gimnasio", amount: 39.90, type: "expense", frequency: "monthly", nextDue: daysFromNowISO(10), active: true, isSubscription: true, categoryId: "c-health" }
+      ]
+    };
+  }
+
+  function loadState() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) return JSON.parse(raw);
+    } catch (e) {}
+    return buildSeedState();
+  }
+
+  let state = loadState();
+  let currentTab = "dashboard";
+  let selectedMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
+  let selectedSliceId = null;
+  let selectedGoalId = null;
+  let txSearch = "";
+  let txTypeFilter = "all";
+  let txCatFilter = "all";
+  let activeModalSave = null;
+  let deferredInstallPrompt = null;
+
+  function applyTheme() {
+    const root = document.documentElement;
+    if (state.theme === "dark" || state.theme === "light") {
+      root.setAttribute("data-theme", state.theme);
+    } else {
+      root.removeAttribute("data-theme");
+    }
+  }
+
+  function saveState() {
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
+  }
+
+  function fmt(amount, showSign = false) {
+    const abs = Math.abs(amount);
+    const formatted = new Intl.NumberFormat("es-ES", {
+      style: "currency",
+      currency: state.currency,
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2
+    }).format(abs);
+    if (showSign) {
+      if (amount > 0.004) return `+${formatted}`;
+      if (amount < -0.004) return `-${formatted}`;
+    }
+    return amount < -0.004 ? `-${formatted}` : formatted;
+  }
+
+  function fmtCompact(amount) {
+    return new Intl.NumberFormat("es-ES", {
+      style: "currency",
+      currency: state.currency,
+      minimumFractionDigits: 0,
+      maximumFractionDigits: Math.abs(amount) >= 100 ? 0 : 2
+    }).format(amount);
+  }
+
+  function parseAmt(str) {
+    if (!str) return NaN;
+    const cleaned = String(str).trim().replace(/\s/g, "").replace(",", ".");
+    const num = parseFloat(cleaned);
+    return Number.isFinite(num) ? num : NaN;
+  }
+
+  function catById(id) {
+    return state.categories.find((c) => c.id === id) || { id: "none", name: "Sin categoría", emoji: "🏷️", color: "#636E72", kind: "both" };
+  }
+
+  function monthLabel(d) {
+    const str = d.toLocaleDateString("es-ES", { month: "long", year: "numeric" });
+    return str.charAt(0).toUpperCase() + str.slice(1);
+  }
+
+  function shortMonth(d) {
+    const str = d.toLocaleDateString("es-ES", { month: "short" }).replace(".", "");
+    return str.charAt(0).toUpperCase() + str.slice(1);
+  }
+
+  function isSameMonth(iso, refDate) {
+    const d = new Date(iso);
+    return d.getMonth() === refDate.getMonth() && d.getFullYear() === refDate.getFullYear();
+  }
+
+  function daysFromToday(iso) {
+    const now = new Date();
+    now.setHours(0, 0, 0, 0);
+    const target = new Date(iso);
+    target.setHours(0, 0, 0, 0);
+    return Math.round((target - now) / 86400000);
+  }
+
+  function monthlyFactor(freq) {
+    return { weekly: 52 / 12, biweekly: 26 / 12, monthly: 1, quarterly: 1 / 3, yearly: 1 / 12 }[freq] || 1;
+  }
+
+  function freqLabel(freq) {
+    return { weekly: "Semanal", biweekly: "Quincenal", monthly: "Mensual", quarterly: "Trimestral", yearly: "Anual" }[freq] || "Mensual";
+  }
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+  }
+
+  function showToast(msg) {
+    const t = document.getElementById("toast");
+    t.textContent = msg;
+    t.classList.remove("hidden");
+    clearTimeout(showToast._timer);
+    showToast._timer = setTimeout(() => t.classList.add("hidden"), 2400);
+  }
+
+  function monthSelectorHtml() {
+    const now = new Date();
+    const isNow = selectedMonth.getMonth() === now.getMonth() && selectedMonth.getFullYear() === now.getFullYear();
+    return `
+      <div class="month-bar">
+        <button data-month-delta="-1" class="circle-btn" aria-label="Mes anterior">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="15 18 9 12 15 6"/></svg>
+        </button>
+        <div style="text-align:center;">
+          <div style="font-size:15px; font-weight:700;">${monthLabel(selectedMonth)}</div>
+          ${!isNow ? `<button data-month-reset="1" class="link-btn">Volver a este mes</button>` : ""}
+        </div>
+        <button data-month-delta="1" class="circle-btn" aria-label="Mes siguiente">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"/></svg>
+        </button>
+      </div>
+    `;
+  }
+
+  function categoryBadge(cat) {
+    return `<div class="badge" style="background:${cat.color}26; color:${cat.color}">${escapeHtml(cat.emoji)}</div>`;
+  }
+
+  function renderDonutSVG(slices, totalExpenses) {
+    if (!slices.length) {
+      return `<div style="padding:20px 0; text-align:center; font-size:13px; color:var(--muted);">Sin gastos registrados en este mes.</div>`;
+    }
+    const size = 186, cx = 93, cy = 93, r = 70, stroke = 20;
+    const circ = 2 * Math.PI * r;
+    let offset = 0;
+    const selected = slices.find((s) => s.id === selectedSliceId) || null;
+
+    const arcs = slices.map((s) => {
+      const dash = Math.max(2, s.pct * circ - 2.5);
+      const gap = Math.max(0, circ - dash);
+      const active = !selected || selected.id === s.id;
+      const el = `<circle data-slice="${s.id}" cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${s.color}" stroke-width="${stroke}" stroke-dasharray="${dash} ${gap}" stroke-dashoffset="${-offset}" transform="rotate(-90 ${cx} ${cy})" style="cursor:pointer; opacity:${active ? 1 : 0.3}; transition:opacity .2s" />`;
+      offset += s.pct * circ;
+      return el;
+    }).join("");
+
+    const centerTop = selected ? escapeHtml(selected.name) : "Total gastos";
+    const centerAmt = selected ? fmtCompact(selected.total) : fmtCompact(totalExpenses);
+    const centerSub = selected ? `${Math.round(selected.pct * 100)}%` : `${slices.length} cat.`;
+
+    return `
+      <div style="position:relative; display:flex; align-items:center; justify-content:center; margin:4px 0 8px;">
+        <svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">${arcs}</svg>
+        <div style="position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; pointer-events:none; padding:0 36px;">
+          <span style="font-size:12px; color:var(--muted);" class="truncate">${centerTop}</span>
+          <span style="font-size:19px; font-weight:800;" class="tabular">${centerAmt}</span>
+          <span style="font-size:12px; font-weight:600; color:${selected ? selected.color : "var(--muted)"}">${centerSub}</span>
+        </div>
+      </div>
+      <div style="display:flex; flex-direction:column; gap:4px;">
+        ${slices.slice(0, 6).map((s) => {
+          const isSel = selectedSliceId === s.id;
+          return `
+            <button data-slice="${s.id}" class="row-btn" style="padding:6px 8px; background:${isSel ? s.color + "1A" : "transparent"}">
+              <span style="width:10px; height:10px; border-radius:50%; background:${s.color}; flex-shrink:0;"></span>
+              <span style="font-size:13px; font-weight:500; flex:1;" class="truncate">${escapeHtml(s.name)}</span>
+              <span style="font-size:12px; color:var(--muted); width:36px; text-align:right;" class="tabular">${Math.round(s.pct * 100)}%</span>
+              <span style="font-size:13px; font-weight:700;" class="tabular">${fmt(s.total)}</span>
+            </button>
+          `;
+        }).join("")}
+      </div>
+    `;
+  }
+
+  function renderBarChartSVG() {
+    const points = [];
+    for (let off = -5; off <= 0; off++) {
+      const d = new Date(selectedMonth.getFullYear(), selectedMonth.getMonth() + off, 1);
+      const txs = state.transactions.filter((t) => isSameMonth(t.date, d));
+      const inc = txs.filter((t) => t.type === "income").reduce((a, b) => a + b.amount, 0);
+      const exp = txs.filter((t) => t.type === "expense").reduce((a, b) => a + b.amount, 0);
+      points.push({ label: shortMonth(d), inc, exp });
+    }
+    const maxVal = Math.max(100, ...points.flatMap((p) => [p.inc, p.exp]));
+    const baseY = 122, topY = 12, plotH = baseY - topY, w = 340, colW = w / 6;
+
+    const bars = points.map((p, i) => {
+      const cx = i * colW + colW / 2;
+      const incH = (p.inc / maxVal) * plotH;
+      const expH = (p.exp / maxVal) * plotH;
+      return `
+        <rect x="${cx - 12}" y="${baseY - incH}" width="10" height="${Math.max(2, incH)}" rx="3" fill="${INCOME_COLOR}"><title>${p.label} Ingresos: ${fmt(p.inc)}</title></rect>
+        <rect x="${cx + 2}" y="${baseY - expH}" width="10" height="${Math.max(2, expH)}" rx="3" fill="${EXPENSE_COLOR}"><title>${p.label} Gastos: ${fmt(p.exp)}</title></rect>
+        <text x="${cx}" y="140" text-anchor="middle" font-size="11" fill="currentColor" opacity="0.65">${p.label}</text>
+      `;
+    }).join("");
+
+    const gridLines = [0, 0.5, 1].map((frac) => {
+      const y = baseY - frac * plotH;
+      return `<line x1="0" y1="${y}" x2="${w}" y2="${y}" stroke="currentColor" stroke-opacity="0.1" stroke-dasharray="3 3" />`;
+    }).join("");
+
+    return `
+      <div style="display:flex; align-items:center; gap:14px; font-size:12px; color:var(--muted); margin-bottom:8px;">
+        <span style="display:flex; align-items:center; gap:6px;"><span style="width:10px; height:10px; border-radius:2px; background:${INCOME_COLOR};"></span>Ingresos</span>
+        <span style="display:flex; align-items:center; gap:6px;"><span style="width:10px; height:10px; border-radius:2px; background:${EXPENSE_COLOR};"></span>Gastos</span>
+        <span style="margin-left:auto;" class="tabular">Máx ${fmtCompact(maxVal)}</span>
+      </div>
+      <svg viewBox="0 0 ${w} 148" style="width:100%; height:auto; overflow:visible;">${gridLines}${bars}</svg>
+    `;
+  }
+
+  function txRowHtml(t) {
+    const cat = catById(t.categoryId);
+    const signed = t.type === "income" ? t.amount : -t.amount;
+    const dateStr = new Date(t.date).toLocaleDateString("es-ES", { day: "numeric", month: "short" });
+    return `
+      <button data-edit-tx="${t.id}" class="row-btn">
+        ${categoryBadge(cat)}
+        <div style="flex:1; min-width:0;">
+          <div style="font-size:14px; font-weight:600;" class="truncate">${escapeHtml(t.title)}</div>
+          <div style="font-size:12px; color:var(--muted);" class="truncate">${escapeHtml(cat.name)} · ${dateStr}</div>
+        </div>
+        <div style="font-size:14px; font-weight:700; color:${t.type === "income" ? INCOME_COLOR : "var(--text)"}; flex-shrink:0;" class="tabular">${fmt(signed, true)}</div>
+      </button>
+    `;
+  }
+
+  function renderDashboard() {
+    const monthTxs = state.transactions.filter((t) => isSameMonth(t.date, selectedMonth))
+      .sort((a, b) => new Date(b.date) - new Date(a.date));
+    const inc = monthTxs.filter((t) => t.type === "income").reduce((a, b) => a + b.amount, 0);
+    const exp = monthTxs.filter((t) => t.type === "expense").reduce((a, b) => a + b.amount, 0);
+    const net = inc - exp;
+    const totalAll = state.transactions.reduce((a, b) => a + (b.type === "income" ? b.amount : -b.amount), 0);
+    const savingsRate = inc > 0 ? Math.max(0, Math.round(((inc - exp) / inc) * 100)) : 0;
+
+    const grouped = {};
+    monthTxs.filter((t) => t.type === "expense").forEach((t) => {
+      const cat = catById(t.categoryId);
+      if (!grouped[cat.id]) grouped[cat.id] = { ...cat, total: 0 };
+      grouped[cat.id].total += t.amount;
+    });
+    const slices = Object.values(grouped).sort((a, b) => b.total - a.total)
+      .map((s) => ({ ...s, pct: exp > 0 ? s.total / exp : 0 }));
+
+    const alerts = state.budgets.map((b) => {
+      const spent = monthTxs.filter((t) => t.type === "expense" && t.categoryId === b.categoryId).reduce((a, x) => a + x.amount, 0);
+      return { b, spent, ratio: b.limit > 0 ? spent / b.limit : 0, cat: catById(b.categoryId) };
+    }).filter((x) => x.ratio >= x.b.threshold).sort((a, b) => b.ratio - a.ratio);
+
+    const upcoming = state.recurring.filter((r) => r.active && r.type === "expense")
+      .sort((a, b) => new Date(a.nextDue) - new Date(b.nextDue)).slice(0, 3);
+
+    return `
+      ${monthSelectorHtml()}
+
+      <div class="hero-card">
+        <div class="hero-top">
+          <div>
+            <div class="hero-label">Balance del mes</div>
+            <div class="hero-balance tabular">${fmt(net, true)}</div>
+          </div>
+          ${inc > 0 ? `<div class="savings-pill">Ahorro<strong>${savingsRate}%</strong></div>` : ""}
+        </div>
+        <div class="hero-metrics">
+          <div class="hero-metric">
+            <div class="hero-metric-icon">↙</div>
+            <div style="min-width:0;">
+              <div style="font-size:11px; opacity:.8;">Ingresos</div>
+              <div style="font-size:14px; font-weight:700;" class="tabular truncate">${fmt(inc)}</div>
+            </div>
+          </div>
+          <div class="hero-metric">
+            <div class="hero-metric-icon">↗</div>
+            <div style="min-width:0;">
+              <div style="font-size:11px; opacity:.8;">Gastos</div>
+              <div style="font-size:14px; font-weight:700;" class="tabular truncate">${fmt(exp)}</div>
+            </div>
+          </div>
+        </div>
+        <div class="hero-footer">
+          <span>Balance acumulado total</span>
+          <strong class="tabular">${fmt(totalAll)}</strong>
+        </div>
+      </div>
+
+      ${alerts.length ? `
+        <div class="card">
+          <div class="card-title-row">
+            <h2 class="card-title" style="color:${WARNING_COLOR}">🔔 Alertas de presupuesto</h2>
+            <button data-goto="budgets" class="link-btn">Ver todos</button>
+          </div>
+          <div style="display:flex; flex-direction:column; gap:10px;">
+            ${alerts.slice(0, 3).map((a) => {
+              const over = a.ratio >= 1;
+              const color = over ? EXPENSE_COLOR : WARNING_COLOR;
+              return `
+                <div>
+                  <div style="display:flex; justify-content:space-between; font-size:13px; margin-bottom:4px;">
+                    <span style="font-weight:600;">${escapeHtml(a.cat.name)}</span>
+                    <span class="tabular" style="font-weight:700; color:${color}">${fmtCompact(a.spent)} / ${fmtCompact(a.b.limit)}</span>
+                  </div>
+                  <div class="progress-track"><div class="progress-fill" style="width:${Math.min(100, a.ratio * 100)}%; background:${color}"></div></div>
+                </div>
+              `;
+            }).join("")}
+          </div>
+        </div>
+      ` : ""}
+
+      <div class="card">
+        <div class="card-title-row">
+          <h2 class="card-title">Gastos por categoría</h2>
+          ${selectedSliceId ? `<button data-clear-slice="1" class="link-btn">Ver total</button>` : `<span style="font-size:12px; color:var(--muted);">Toca un sector</span>`}
+        </div>
+        ${renderDonutSVG(slices, exp)}
+      </div>
+
+      <div class="card">
+        <div class="card-title-row"><h2 class="card-title">Ingresos vs Gastos (6 meses)</h2></div>
+        ${renderBarChartSVG()}
+      </div>
+
+      ${state.goals.length ? `
+        <div class="card">
+          <div class="card-title-row">
+            <h2 class="card-title">Metas de ahorro</h2>
+            <button data-goto="goals" class="link-btn">Ver todas</button>
+          </div>
+          <div style="display:flex; flex-direction:column; gap:10px;">
+            ${state.goals.slice(0, 3).map((g) => {
+              const pct = g.target > 0 ? Math.min(100, Math.round((g.current / g.target) * 100)) : 0;
+              return `
+                <div>
+                  <div style="display:flex; justify-content:space-between; font-size:13px; margin-bottom:4px;">
+                    <span style="font-weight:600;">${escapeHtml(g.emoji)} ${escapeHtml(g.name)}</span>
+                    <span class="tabular" style="font-weight:700; color:${g.color}">${pct}%</span>
+                  </div>
+                  <div class="progress-track"><div class="progress-fill" style="width:${pct}%; background:${g.color}"></div></div>
+                </div>
+              `;
+            }).join("")}
+          </div>
+        </div>
+      ` : ""}
+
+      ${upcoming.length ? `
+        <div class="card">
+          <div class="card-title-row">
+            <h2 class="card-title">Próximos pagos fijos</h2>
+            <button data-goto="recurring" class="link-btn">Ver todos</button>
+          </div>
+          <div class="divide-y">
+            ${upcoming.map((r) => {
+              const cat = catById(r.categoryId);
+              const d = daysFromToday(r.nextDue);
+              const due = d === 0 ? "Hoy" : d === 1 ? "Mañana" : d > 0 ? `En ${d} días` : "Pendiente";
+              return `
+                <div style="display:flex; align-items:center; gap:10px; padding:8px 0;">
+                  ${categoryBadge(cat)}
+                  <div style="flex:1; min-width:0;">
+                    <div style="font-size:14px; font-weight:600;" class="truncate">${escapeHtml(r.title)}</div>
+                    <div style="font-size:12px; color:var(--muted);">${due}</div>
+                  </div>
+                  <strong class="tabular" style="font-size:14px;">${fmt(r.amount)}</strong>
+                </div>
+              `;
+            }).join("")}
+          </div>
+        </div>
+      ` : ""}
+
+      <div class="card">
+        <div class="card-title-row">
+          <h2 class="card-title">Últimos movimientos</h2>
+          <button data-goto="transactions" class="link-btn">Ver todos</button>
+        </div>
+        <div class="divide-y">
+          ${monthTxs.length ? monthTxs.slice(0, 5).map(txRowHtml).join("") : `<div style="padding:14px 0; text-align:center; font-size:13px; color:var(--muted);">Sin movimientos en este mes.</div>`}
+        </div>
+      </div>
+    `;
+  }
+
+  function renderTransactions() {
+    const monthTxs = state.transactions.filter((t) => isSameMonth(t.date, selectedMonth));
+    const filtered = monthTxs.filter((t) => {
+      if (txTypeFilter !== "all" && t.type !== txTypeFilter) return false;
+      if (txCatFilter !== "all" && t.categoryId !== txCatFilter) return false;
+      if (txSearch.trim()) {
+        const q = txSearch.toLowerCase();
+        const catName = catById(t.categoryId).name.toLowerCase();
+        if (!t.title.toLowerCase().includes(q) && !catName.includes(q) && !(t.note || "").toLowerCase().includes(q)) return false;
+      }
+      return true;
+    }).sort((a, b) => new Date(b.date) - new Date(a.date));
+
+    const inc = filtered.filter((t) => t.type === "income").reduce((a, b) => a + b.amount, 0);
+    const exp = filtered.filter((t) => t.type === "expense").reduce((a, b) => a + b.amount, 0);
+
+    const groups = {};
+    filtered.forEach((t) => {
+      const key = new Date(t.date).toISOString().slice(0, 10);
+      if (!groups[key]) groups[key] = [];
+      groups[key].push(t);
+    });
+    const dayKeys = Object.keys(groups).sort((a, b) => b.localeCompare(a));
+
+    return `
+      ${monthSelectorHtml()}
+
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+        <div class="card" style="padding:12px 14px;">
+          <div style="font-size:12px; color:var(--muted);">Ingresos</div>
+          <div style="font-size:16px; font-weight:700; color:${INCOME_COLOR}" class="tabular">${fmt(inc)}</div>
+        </div>
+        <div class="card" style="padding:12px 14px;">
+          <div style="font-size:12px; color:var(--muted);">Gastos</div>
+          <div style="font-size:16px; font-weight:700; color:${EXPENSE_COLOR}" class="tabular">${fmt(exp)}</div>
+        </div>
+      </div>
+
+      <input id="tx-search" class="input" type="search" value="${escapeHtml(txSearch)}" placeholder="Buscar concepto, categoría o nota..." />
+
+      <div class="chips">
+        <button data-tx-type="all" class="chip ${txTypeFilter === "all" ? "active" : ""}">Todos</button>
+        <button data-tx-type="expense" class="chip ${txTypeFilter === "expense" ? "active" : ""}" style="${txTypeFilter === "expense" ? `background:${EXPENSE_COLOR}` : ""}">Gastos</button>
+        <button data-tx-type="income" class="chip ${txTypeFilter === "income" ? "active" : ""}" style="${txTypeFilter === "income" ? `background:${INCOME_COLOR}` : ""}">Ingresos</button>
+        <select id="tx-cat-filter" class="chip" style="padding:7px 10px;">
+          <option value="all" ${txCatFilter === "all" ? "selected" : ""}>Todas las cat.</option>
+          ${state.categories.map((c) => `<option value="${c.id}" ${txCatFilter === c.id ? "selected" : ""}>${escapeHtml(c.name)}</option>`).join("")}
+        </select>
+      </div>
+
+      ${dayKeys.length ? dayKeys.map((day) => {
+        const items = groups[day];
+        const dayTotal = items.reduce((a, x) => a + (x.type === "income" ? x.amount : -x.amount), 0);
+        const dayLabel = new Date(day + "T12:00:00").toLocaleDateString("es-ES", { weekday: "long", day: "numeric", month: "long" });
+        return `
+          <div style="display:flex; flex-direction:column; gap:6px;">
+            <div style="display:flex; justify-content:space-between; padding:0 4px; font-size:12px; color:var(--muted); font-weight:600;">
+              <span style="text-transform:capitalize;">${dayLabel}</span>
+              <span class="tabular" style="color:${dayTotal >= 0 ? INCOME_COLOR : "var(--muted)"}">${fmt(dayTotal, true)}</span>
+            </div>
+            <div class="card divide-y" style="padding:4px 12px;">
+              ${items.map(txRowHtml).join("")}
+            </div>
+          </div>
+        `;
+      }).join("") : `
+        <div class="card" style="text-align:center; padding:32px 16px;">
+          <div style="font-size:32px;">📭</div>
+          <div style="font-weight:700; margin-top:6px;">Sin movimientos</div>
+          <div style="font-size:13px; color:var(--muted); margin-top:4px;">Pulsa + arriba para registrar un ingreso o gasto.</div>
+        </div>
+      `}
+    `;
+  }
+
+  function renderBudgets() {
+    const monthTxs = state.transactions.filter((t) => t.type === "expense" && isSameMonth(t.date, selectedMonth));
+    const enriched = state.budgets.map((b) => {
+      const spent = monthTxs.filter((t) => t.categoryId === b.categoryId).reduce((a, x) => a + x.amount, 0);
+      const ratio = b.limit > 0 ? spent / b.limit : 0;
+      const color = ratio >= 1 ? EXPENSE_COLOR : ratio >= b.threshold ? WARNING_COLOR : INCOME_COLOR;
+      return { b, spent, ratio, color, cat: catById(b.categoryId) };
+    }).sort((a, b) => b.ratio - a.ratio);
+
+    const totalLim = enriched.reduce((a, x) => a + x.b.limit, 0);
+    const totalSpent = enriched.reduce((a, x) => a + x.spent, 0);
+    const totalRatio = totalLim > 0 ? totalSpent / totalLim : 0;
+    const totalColor = totalRatio >= 1 ? EXPENSE_COLOR : totalRatio >= 0.8 ? WARNING_COLOR : INCOME_COLOR;
+    const remaining = totalLim - totalSpent;
+
+    return `
+      ${monthSelectorHtml()}
+
+      ${enriched.length ? `
+        <div class="card" style="display:flex; flex-direction:column; gap:12px;">
+          <div style="display:flex; justify-content:space-between; align-items:flex-start;">
+            <div>
+              <div style="font-size:12px; color:var(--muted);">Presupuesto total del mes</div>
+              <div style="display:flex; align-items:baseline; gap:6px; margin-top:2px;">
+                <span style="font-size:24px; font-weight:800;" class="tabular">${fmtCompact(totalSpent)}</span>
+                <span style="font-size:13px; color:var(--muted);">de ${fmtCompact(totalLim)}</span>
+              </div>
+            </div>
+            <span class="tabular" style="padding:4px 10px; border-radius:999px; font-size:13px; font-weight:700; background:${totalColor}22; color:${totalColor}">${Math.round(totalRatio * 100)}%</span>
+          </div>
+          <div class="progress-track" style="height:10px;"><div class="progress-fill" style="width:${Math.min(100, totalRatio * 100)}%; background:${totalColor}"></div></div>
+          <div style="display:flex; justify-content:space-between; font-size:12px;">
+            <span class="tabular" style="font-weight:600; color:${remaining >= 0 ? "var(--muted)" : EXPENSE_COLOR}">
+              ${remaining >= 0 ? `Disponible: ${fmt(remaining)}` : `Excedido en: ${fmt(Math.abs(remaining))}`}
+            </span>
+            <span style="color:var(--muted);">${enriched.length} categorías</span>
+          </div>
+        </div>
+      ` : ""}
+
+      ${enriched.length ? enriched.map((x) => `
+        <button data-edit-budget="${x.b.id}" class="card" style="text-align:left; cursor:pointer; display:flex; flex-direction:column; gap:10px;">
+          <div style="display:flex; align-items:center; gap:12px; width:100%;">
+            ${categoryBadge(x.cat)}
+            <div style="flex:1; min-width:0;">
+              <div style="font-size:15px; font-weight:700;" class="truncate">${escapeHtml(x.cat.name)}</div>
+              <div style="font-size:12px; color:var(--muted);">
+                ${x.b.recurring ? "Mensual" : "Solo este mes"}
+                ${x.ratio >= 1 ? `<span style="color:${EXPENSE_COLOR}; font-weight:600;"> · Superado</span>` : x.ratio >= x.b.threshold ? `<span style="color:${WARNING_COLOR}; font-weight:600;"> · Cerca</span>` : ""}
+              </div>
+            </div>
+            <div style="text-align:right; flex-shrink:0;">
+              <div class="tabular" style="font-size:14px; font-weight:700; color:${x.ratio >= 1 ? EXPENSE_COLOR : "var(--text)"}">${fmt(x.spent)}</div>
+              <div class="tabular" style="font-size:12px; color:var(--muted);">de ${fmt(x.b.limit)}</div>
+            </div>
+          </div>
+          <div class="progress-track"><div class="progress-fill" style="width:${Math.min(100, x.ratio * 100)}%; background:${x.color}"></div></div>
+          <div style="display:flex; justify-content:space-between; width:100%; font-size:12px;">
+            <span class="tabular" style="color:${x.b.limit - x.spent >= 0 ? "var(--muted)" : EXPENSE_COLOR}">
+              ${x.b.limit - x.spent >= 0 ? `Quedan ${fmt(x.b.limit - x.spent)}` : `Excedido en ${fmt(x.spent - x.b.limit)}`}
+            </span>
+            <strong class="tabular" style="color:${x.color}">${Math.round(x.ratio * 100)}%</strong>
+          </div>
+        </button>
+      `).join("") : `
+        <div class="card" style="text-align:center; padding:32px 16px;">
+          <div style="font-size:32px;">🎚️</div>
+          <div style="font-weight:700; margin-top:6px;">Sin presupuestos</div>
+          <div style="font-size:13px; color:var(--muted); margin-top:4px;">Pulsa + para definir límites mensuales.</div>
+        </div>
+      `}
+    `;
+  }
+
+  function renderGoals() {
+    if (selectedGoalId) {
+      const g = state.goals.find((x) => x.id === selectedGoalId);
+      if (g) return renderGoalDetail(g);
+      selectedGoalId = null;
+    }
+    const saved = state.goals.reduce((a, g) => a + g.current, 0);
+    const target = state.goals.reduce((a, g) => a + g.target, 0);
+    const pct = target > 0 ? Math.min(1, saved / target) : 0;
+    const r = 30, circ = 2 * Math.PI * r;
+
+    return `
+      ${state.goals.length ? `
+        <div class="card" style="display:flex; align-items:center; gap:16px;">
+          <div style="position:relative; width:74px; height:74px; display:flex; align-items:center; justify-content:center; flex-shrink:0;">
+            <svg width="74" height="74" viewBox="0 0 74 74">
+              <circle cx="37" cy="37" r="${r}" fill="none" stroke="${INCOME_COLOR}26" stroke-width="8"/>
+              <circle cx="37" cy="37" r="${r}" fill="none" stroke="${INCOME_COLOR}" stroke-width="8" stroke-linecap="round"
+                stroke-dasharray="${pct * circ} ${circ}" transform="rotate(-90 37 37)"/>
+            </svg>
+            <span class="tabular" style="position:absolute; font-size:13px; font-weight:700;">${Math.round(pct * 100)}%</span>
+          </div>
+          <div>
+            <div style="font-size:12px; color:var(--muted);">Total ahorrado</div>
+            <div class="tabular" style="font-size:22px; font-weight:800;">${fmt(saved)}</div>
+            <div style="font-size:12px; color:var(--muted);">Objetivo global: ${fmt(target)}</div>
+          </div>
+        </div>
+      ` : ""}
+
+      ${state.goals.length ? state.goals.map((g) => {
+        const gp = g.target > 0 ? Math.min(100, Math.round((g.current / g.target) * 100)) : 0;
+        const done = g.current >= g.target && g.target > 0;
+        const days = g.deadline ? daysFromToday(g.deadline) : null;
+        return `
+          <button data-open-goal="${g.id}" class="card" style="text-align:left; cursor:pointer; display:flex; flex-direction:column; gap:10px;">
+            <div style="display:flex; align-items:center; gap:12px; width:100%;">
+              <div class="badge" style="background:${g.color}26;">${escapeHtml(g.emoji)}</div>
+              <div style="flex:1; min-width:0;">
+                <div style="font-size:15px; font-weight:700;" class="truncate">${escapeHtml(g.name)} ${done ? "✅" : ""}</div>
+                <div style="font-size:12px; color:var(--muted);">${done ? "Objetivo completado" : days !== null ? `Quedan ${days} días` : "Sin fecha límite"}</div>
+              </div>
+              <span style="color:var(--muted); font-size:18px;">›</span>
+            </div>
+            <div class="progress-track"><div class="progress-fill" style="width:${gp}%; background:${done ? INCOME_COLOR : g.color}"></div></div>
+            <div style="display:flex; justify-content:space-between; width:100%; font-size:13px;">
+              <span class="tabular"><strong>${fmt(g.current)}</strong> <span style="color:var(--muted);">de ${fmt(g.target)}</span></span>
+              <strong class="tabular" style="color:${g.color}">${gp}%</strong>
+            </div>
+          </button>
+        `;
+      }).join("") : `
+        <div class="card" style="text-align:center; padding:32px 16px;">
+          <div style="font-size:32px;">🎯</div>
+          <div style="font-weight:700; margin-top:6px;">Sin metas de ahorro</div>
+          <div style="font-size:13px; color:var(--muted); margin-top:4px;">Pulsa + para crear tu primer objetivo.</div>
+        </div>
+      `}
+    `;
+  }
+
+  function renderGoalDetail(g) {
+    const pct = g.target > 0 ? Math.min(1, g.current / g.target) : 0;
+    const done = g.current >= g.target && g.target > 0;
+    const rem = Math.max(0, g.target - g.current);
+    const r = 64, circ = 2 * Math.PI * r;
+    const days = g.deadline ? daysFromToday(g.deadline) : null;
+    const monthsLeft = days ? Math.max(1, Math.ceil(days / 30)) : null;
+
+    return `
+      <button data-close-goal="1" class="link-btn" style="font-size:14px; text-align:left;">‹ Volver a metas</button>
+
+      <div class="card" style="display:flex; flex-direction:column; align-items:center; text-align:center; gap:12px; padding:22px 16px;">
+        <div style="position:relative; display:flex; align-items:center; justify-content:center;">
+          <svg width="156" height="156" viewBox="0 0 156 156">
+            <circle cx="78" cy="78" r="${r}" fill="none" stroke="${g.color}26" stroke-width="13"/>
+            <circle cx="78" cy="78" r="${r}" fill="none" stroke="${done ? INCOME_COLOR : g.color}" stroke-width="13" stroke-linecap="round"
+              stroke-dasharray="${pct * circ} ${circ}" transform="rotate(-90 78 78)"/>
+          </svg>
+          <div style="position:absolute; display:flex; flex-direction:column; align-items:center;">
+            <span style="font-size:24px;">${escapeHtml(g.emoji)}</span>
+            <span class="tabular" style="font-size:24px; font-weight:800;">${Math.round(pct * 100)}%</span>
+          </div>
+        </div>
+
+        <div>
+          <div class="tabular" style="font-size:24px; font-weight:800;">${fmt(g.current)}</div>
+          <div style="font-size:13px; color:var(--muted);">de ${fmt(g.target)}</div>
+        </div>
+
+        ${done
+          ? `<span style="padding:5px 12px; border-radius:999px; font-size:13px; font-weight:700; background:${INCOME_COLOR}22; color:${INCOME_COLOR}">¡Meta alcanzada!</span>`
+          : `<div style="font-size:13px; color:var(--muted);">Faltan <strong>${fmt(rem)}</strong>${monthsLeft ? ` · Sugerido: ~${fmt(rem / monthsLeft)}/mes` : ""}</div>`
+        }
+
+        ${g.note ? `<div style="font-size:12px; color:var(--muted);">${escapeHtml(g.note)}</div>` : ""}
+
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; width:100%;">
+          <button data-goal-fund="deposit" data-goal-id="${g.id}" class="btn" style="background:${g.color}; color:#fff;">+ Aportar</button>
+          <button data-goal-fund="withdraw" data-goal-id="${g.id}" class="btn btn-outline" ${g.current <= 0 ? "disabled" : ""}>− Retirar</button>
+        </div>
+        <div style="display:flex; gap:18px; padding-top:4px;">
+          <button data-edit-goal="${g.id}" class="link-btn" style="font-size:13px;">Editar meta</button>
+          <button data-delete-goal="${g.id}" class="link-btn" style="font-size:13px; color:${EXPENSE_COLOR}">Eliminar</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title-row"><h2 class="card-title">Historial de aportaciones</h2></div>
+        <div class="divide-y">
+          ${(g.contributions || []).length ? [...g.contributions].sort((a, b) => new Date(b.date) - new Date(a.date)).map((c) => `
+            <div style="display:flex; justify-content:space-between; align-items:center; padding:9px 0;">
+              <div>
+                <div style="font-size:13px; font-weight:600;">${escapeHtml(c.note || (c.amount >= 0 ? "Aportación" : "Retirada"))}</div>
+                <div style="font-size:12px; color:var(--muted);">${new Date(c.date).toLocaleDateString("es-ES", { day: "numeric", month: "short", year: "numeric" })}</div>
+              </div>
+              <strong class="tabular" style="font-size:13px; color:${c.amount >= 0 ? INCOME_COLOR : EXPENSE_COLOR}">${fmt(c.amount, true)}</strong>
+            </div>
+          `).join("") : `<div style="padding:10px 0; font-size:13px; color:var(--muted);">Aún no hay aportaciones registradas.</div>`}
+        </div>
+      </div>
+    `;
+  }
+
+  function renderRecurring() {
+    const actExp = state.recurring.filter((r) => r.active && r.type === "expense");
+    const actInc = state.recurring.filter((r) => r.active && r.type === "income");
+    const paused = state.recurring.filter((r) => !r.active);
+
+    const monthlyExp = actExp.reduce((a, r) => a + r.amount * monthlyFactor(r.frequency), 0);
+    const subsExp = actExp.filter((r) => r.isSubscription).reduce((a, r) => a + r.amount * monthlyFactor(r.frequency), 0);
+    const monthlyInc = actInc.reduce((a, r) => a + r.amount * monthlyFactor(r.frequency), 0);
+
+    function cardHtml(r) {
+      const cat = catById(r.categoryId);
+      const days = daysFromToday(r.nextDue);
+      const due = days === 0 ? "Hoy" : days === 1 ? "Mañana" : days > 0 ? `En ${days} días` : "Pendiente";
+      return `
+        <div class="card" style="padding:12px 14px; display:flex; align-items:center; gap:10px; opacity:${r.active ? 1 : 0.6};">
+          ${categoryBadge(cat)}
+          <button data-edit-rec="${r.id}" style="flex:1; min-width:0; border:0; background:transparent; color:inherit; text-align:left; cursor:pointer; padding:0;">
+            <div style="font-size:14px; font-weight:600; display:flex; align-items:center; gap:6px;" class="truncate">
+              <span>${escapeHtml(r.title)}</span>
+              ${r.isSubscription ? `<span style="padding:2px 6px; border-radius:999px; font-size:11px; background:#0F766E22; color:${ACCENT_COLOR};">Suscrip.</span>` : ""}
+            </div>
+            <div style="font-size:12px; color:${days <= 2 && r.active ? WARNING_COLOR : "var(--muted)"}">${freqLabel(r.frequency)} · ${due}</div>
+          </button>
+          <div style="text-align:right; flex-shrink:0;">
+            <div class="tabular" style="font-size:14px; font-weight:700; color:${r.type === "income" ? INCOME_COLOR : "var(--text)"}">${fmt(r.type === "income" ? r.amount : -r.amount, true)}</div>
+            <button data-record-rec="${r.id}" class="link-btn" style="font-size:12px;">Registrar</button>
+          </div>
+        </div>
+      `;
+    }
+
+    return `
+      <div class="card" style="display:flex; flex-direction:column; gap:10px;">
+        <div style="display:flex; justify-content:space-between; align-items:flex-start;">
+          <div>
+            <div style="font-size:12px; color:var(--muted);">Compromiso fijo mensual</div>
+            <div class="tabular" style="font-size:24px; font-weight:800;">${fmt(monthlyExp)}</div>
+          </div>
+          <div style="text-align:right;">
+            <div style="font-size:12px; color:var(--muted);">Anual estimado</div>
+            <div class="tabular" style="font-size:14px; font-weight:700; color:${EXPENSE_COLOR}">${fmtCompact(monthlyExp * 12)}</div>
+          </div>
+        </div>
+        <div style="display:flex; justify-content:space-between; font-size:12px; padding-top:8px; border-top:1px solid var(--border);">
+          <span>Suscripciones: <strong class="tabular">${fmt(subsExp)}/mes</strong></span>
+          ${monthlyInc > 0 ? `<span class="tabular" style="font-weight:700; color:${INCOME_COLOR}">+${fmtCompact(monthlyInc)} ing.</span>` : ""}
+        </div>
+      </div>
+
+      ${actExp.length ? `<div style="font-size:12px; font-weight:700; color:var(--muted); padding:0 4px;">Gastos fijos y suscripciones</div>${actExp.map(cardHtml).join("")}` : ""}
+      ${actInc.length ? `<div style="font-size:12px; font-weight:700; color:var(--muted); padding:0 4px;">Ingresos recurrentes</div>${actInc.map(cardHtml).join("")}` : ""}
+      ${paused.length ? `<div style="font-size:12px; font-weight:700; color:var(--muted); padding:0 4px;">Pausados</div>${paused.map(cardHtml).join("")}` : ""}
+    `;
+  }
+
+  function render() {
+    applyTheme();
+    const titles = {
+      dashboard: "Resumen",
+      transactions: "Movimientos",
+      budgets: "Presupuestos",
+      goals: selectedGoalId ? "Detalle de meta" : "Metas de ahorro",
+      recurring: "Fijos y suscripciones"
+    };
+    document.getElementById("nav-title").textContent = titles[currentTab];
+
+    document.querySelectorAll(".tab-btn").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.tab === currentTab);
+    });
+
+    const content = document.getElementById("app-content");
+    if (currentTab === "dashboard") content.innerHTML = renderDashboard();
+    else if (currentTab === "transactions") content.innerHTML = renderTransactions();
+    else if (currentTab === "budgets") content.innerHTML = renderBudgets();
+    else if (currentTab === "goals") content.innerHTML = renderGoals();
+    else if (currentTab === "recurring") content.innerHTML = renderRecurring();
+
+    bindContentEvents();
+  }
+
+  function openModal(title, html, onSave, saveLabel = "Guardar") {
+    document.getElementById("modal-title").textContent = title;
+    document.getElementById("modal-body").innerHTML = html;
+    const saveBtn = document.getElementById("modal-save");
+    saveBtn.textContent = saveLabel;
+    saveBtn.classList.toggle("hidden", !onSave);
+    activeModalSave = onSave;
+    document.getElementById("modal-root").classList.remove("hidden");
+  }
+
+  function closeModal() {
+    document.getElementById("modal-root").classList.add("hidden");
+    activeModalSave = null;
+  }
+
+  function openTxModal(existingId = null) {
+    const existing = existingId ? state.transactions.find((t) => t.id === existingId) : null;
+    let txType = existing ? existing.type : "expense";
+    let selCat = existing ? existing.categoryId : "c-food";
+    const defDate = existing ? existing.date.slice(0, 10) : new Date().toISOString().slice(0, 10);
+
+    function renderBody() {
+      const cats = state.categories.filter((c) => c.kind === "both" || c.kind === txType);
+      if (!cats.find((c) => c.id === selCat) && cats.length) selCat = cats[0].id;
+      return `
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; background:var(--card-alt); padding:4px; border-radius:12px; border:1px solid var(--border);">
+          <button type="button" data-mtype="expense" class="btn" style="padding:8px; background:${txType === "expense" ? "var(--card)" : "transparent"}; color:${txType === "expense" ? EXPENSE_COLOR : "var(--muted)"}">Gasto</button>
+          <button type="button" data-mtype="income" class="btn" style="padding:8px; background:${txType === "income" ? "var(--card)" : "transparent"}; color:${txType === "income" ? INCOME_COLOR : "var(--muted)"}">Ingreso</button>
+        </div>
+        <div>
+          <label style="display:block; font-size:12px; color:var(--muted); margin-bottom:4px;">Importe (${state.currency})</label>
+          <input id="m-amount" class="input tabular" type="text" inputmode="decimal" value="${existing ? String(existing.amount).replace(".", ",") : ""}" placeholder="0,00" style="font-size:24px; font-weight:800;" />
+        </div>
+        <input id="m-title" class="input" type="text" value="${existing ? escapeHtml(existing.title) : ""}" placeholder="Concepto (ej. Supermercado)" />
+        <input id="m-date" class="input" type="date" value="${defDate}" />
+        <input id="m-note" class="input" type="text" value="${existing ? escapeHtml(existing.note || "") : ""}" placeholder="Nota opcional" />
+        <div>
+          <div style="font-size:12px; color:var(--muted); margin-bottom:6px;">Categoría</div>
+          <div class="cat-grid">
+            ${cats.map((c) => `
+              <button type="button" data-mcat="${c.id}" class="cat-tile" style="border-color:${selCat === c.id ? c.color : "var(--border)"}; background:${selCat === c.id ? c.color + "1A" : "var(--card-alt)"}">
+                <span style="font-size:18px;">${escapeHtml(c.emoji)}</span>
+                <span style="font-size:12px; font-weight:600; width:100%; text-align:center;" class="truncate">${escapeHtml(c.name)}</span>
+              </button>
+            `).join("")}
+          </div>
+        </div>
+        ${existing ? `<button type="button" id="m-delete" class="btn btn-danger">Eliminar movimiento</button>` : ""}
+      `;
+    }
+
+    function wire() {
+      const body = document.getElementById("modal-body");
+      body.querySelectorAll("[data-mtype]").forEach((btn) => (btn.onclick = () => {
+        const amt = document.getElementById("m-amount").value;
+        const ttl = document.getElementById("m-title").value;
+        const dt = document.getElementById("m-date").value;
+        const nt = document.getElementById("m-note").value;
+        txType = btn.dataset.mtype;
+        body.innerHTML = renderBody();
+        document.getElementById("m-amount").value = amt;
+        document.getElementById("m-title").value = ttl;
+        document.getElementById("m-date").value = dt;
+        document.getElementById("m-note").value = nt;
+        wire();
+      }));
+      body.querySelectorAll("[data-mcat]").forEach((btn) => (btn.onclick = () => {
+        selCat = btn.dataset.mcat;
+        body.querySelectorAll("[data-mcat]").forEach((b) => {
+          const c = catById(b.dataset.mcat);
+          b.style.borderColor = selCat === c.id ? c.color : "var(--border)";
+          b.style.background = selCat === c.id ? c.color + "1A" : "var(--card-alt)";
+        });
+      }));
+      const del = document.getElementById("m-delete");
+      if (del) del.onclick = () => {
+        state.transactions = state.transactions.filter((t) => t.id !== existing.id);
+        saveState(); closeModal(); render(); showToast("Movimiento eliminado");
+      };
+    }
+
+    openModal(existing ? "Editar movimiento" : "Nuevo movimiento", renderBody(), () => {
+      const amt = parseAmt(document.getElementById("m-amount").value);
+      const title = document.getElementById("m-title").value.trim();
+      const dateVal = document.getElementById("m-date").value;
+      const note = document.getElementById("m-note").value.trim();
+      if (!Number.isFinite(amt) || amt <= 0 || !title) { showToast("Introduce un importe válido y un concepto"); return; }
+      const iso = new Date(dateVal + "T12:00:00").toISOString();
+      if (existing) {
+        Object.assign(existing, { title, amount: amt, type: txType, date: iso, categoryId: selCat, note });
+        showToast("Movimiento actualizado");
+      } else {
+        state.transactions.push({ id: uid("tx"), title, amount: amt, type: txType, date: iso, categoryId: selCat, note });
+        showToast("Movimiento añadido");
+      }
+      saveState(); closeModal(); render();
+    });
+    wire();
+  }
+
+  function openBudgetModal(existingId = null) {
+    const existing = existingId ? state.budgets.find((b) => b.id === existingId) : null;
+    const expCats = state.categories.filter((c) => c.kind === "expense" || c.kind === "both");
+    const html = `
+      <div>
+        <label style="display:block; font-size:12px; color:var(--muted); margin-bottom:4px;">Categoría</label>
+        <select id="b-cat" class="select">
+          ${expCats.map((c) => `<option value="${c.id}" ${existing && existing.categoryId === c.id ? "selected" : ""}>${escapeHtml(c.emoji)} ${escapeHtml(c.name)}</option>`).join("")}
+        </select>
+      </div>
+      <div>
+        <label style="display:block; font-size:12px; color:var(--muted); margin-bottom:4px;">Límite mensual (${state.currency})</label>
+        <input id="b-limit" class="input tabular" type="text" inputmode="decimal" value="${existing ? String(existing.limit).replace(".", ",") : ""}" placeholder="250,00" style="font-size:20px; font-weight:700;" />
+      </div>
+      <div>
+        <div style="display:flex; justify-content:space-between; font-size:12px; margin-bottom:6px;">
+          <span style="color:var(--muted);">Aviso visual al llegar al</span>
+          <strong id="b-th-lbl" class="tabular" style="color:${WARNING_COLOR}">${Math.round((existing ? existing.threshold : 0.8) * 100)}%</strong>
+        </div>
+        <input id="b-threshold" type="range" min="50" max="95" step="5" value="${Math.round((existing ? existing.threshold : 0.8) * 100)}" style="width:100%;" />
+      </div>
+      <label style="display:flex; justify-content:space-between; align-items:center; font-size:14px;">
+        <span>Repetir cada mes</span>
+        <input id="b-rec" type="checkbox" ${!existing || existing.recurring ? "checked" : ""} />
+      </label>
+      ${existing ? `<button type="button" id="b-delete" class="btn btn-danger">Eliminar presupuesto</button>` : ""}
+    `;
+    openModal(existing ? "Editar presupuesto" : "Nuevo presupuesto", html, () => {
+      const limit = parseAmt(document.getElementById("b-limit").value);
+      if (!Number.isFinite(limit) || limit <= 0) { showToast("Introduce un límite válido"); return; }
+      const catId = document.getElementById("b-cat").value;
+      const threshold = Number(document.getElementById("b-threshold").value) / 100;
+      const recurring = document.getElementById("b-rec").checked;
+      if (existing) {
+        Object.assign(existing, { categoryId: catId, limit, threshold, recurring });
+        showToast("Presupuesto actualizado");
+      } else {
+        state.budgets = state.budgets.filter((b) => b.categoryId !== catId);
+        state.budgets.push({ id: uid("b"), categoryId: catId, limit, threshold, recurring, month: selectedMonth.getMonth() + 1, year: selectedMonth.getFullYear() });
+        showToast("Presupuesto creado");
+      }
+      saveState(); closeModal(); render();
+    });
+    document.getElementById("b-threshold").oninput = (e) => {
+      document.getElementById("b-th-lbl").textContent = `${e.target.value}%`;
+    };
+    const del = document.getElementById("b-delete");
+    if (del) del.onclick = () => {
+      state.budgets = state.budgets.filter((b) => b.id !== existing.id);
+      saveState(); closeModal(); render(); showToast("Presupuesto eliminado");
+    };
+  }
+
+  function openGoalModal(existingId = null) {
+    const existing = existingId ? state.goals.find((g) => g.id === existingId) : null;
+    const html = `
+      <input id="g-name" class="input" type="text" value="${existing ? escapeHtml(existing.name) : ""}" placeholder="Nombre de la meta" />
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+        <div>
+          <label style="display:block; font-size:12px; color:var(--muted); margin-bottom:4px;">Objetivo (${state.currency})</label>
+          <input id="g-target" class="input tabular" type="text" inputmode="decimal" value="${existing ? String(existing.target).replace(".", ",") : ""}" placeholder="2000" />
+        </div>
+        ${!existing ? `
+          <div>
+            <label style="display:block; font-size:12px; color:var(--muted); margin-bottom:4px;">Inicial</label>
+            <input id="g-initial" class="input tabular" type="text" inputmode="decimal" placeholder="0" />
+          </div>
+        ` : `
+          <div>
+            <label style="display:block; font-size:12px; color:var(--muted); margin-bottom:4px;">Emoji</label>
+            <input id="g-emoji" class="input" type="text" value="${escapeHtml(existing.emoji)}" style="text-align:center;" />
+          </div>
+        `}
+      </div>
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+        <div>
+          <label style="display:block; font-size:12px; color:var(--muted); margin-bottom:4px;">Fecha límite</label>
+          <input id="g-date" class="input" type="date" value="${existing && existing.deadline ? existing.deadline.slice(0, 10) : ""}" />
+        </div>
+        <div>
+          <label style="display:block; font-size:12px; color:var(--muted); margin-bottom:4px;">Color</label>
+          <input id="g-color" class="input" type="color" value="${existing ? existing.color : "#00B894"}" style="height:40px; padding:4px;" />
+        </div>
+      </div>
+      <input id="g-note" class="input" type="text" value="${existing ? escapeHtml(existing.note || "") : ""}" placeholder="Nota opcional" />
+    `;
+    openModal(existing ? "Editar meta" : "Nueva meta", html, () => {
+      const name = document.getElementById("g-name").value.trim();
+      const target = parseAmt(document.getElementById("g-target").value);
+      if (!name || !Number.isFinite(target) || target <= 0) { showToast("Revisa el nombre y objetivo"); return; }
+      const dateVal = document.getElementById("g-date").value;
+      const color = document.getElementById("g-color").value;
+      const note = document.getElementById("g-note").value.trim();
+      if (existing) {
+        existing.name = name; existing.target = target; existing.color = color; existing.note = note;
+        existing.deadline = dateVal ? new Date(dateVal + "T12:00:00").toISOString() : null;
+        const em = document.getElementById("g-emoji");
+        if (em && em.value.trim()) existing.emoji = em.value.trim();
+        showToast("Meta actualizada");
+      } else {
+        const initial = Math.max(0, parseAmt(document.getElementById("g-initial").value) || 0);
+        state.goals.push({
+          id: uid("g"), name, target, current: initial, emoji: "🎯", color, note,
+          deadline: dateVal ? new Date(dateVal + "T12:00:00").toISOString() : null,
+          contributions: initial > 0 ? [{ id: uid("gc"), amount: initial, date: new Date().toISOString(), note: "Aportación inicial" }] : []
+        });
+        showToast("Meta creada");
+      }
+      saveState(); closeModal(); render();
+    });
+  }
+
+  function openGoalFundModal(goalId, mode) {
+    const g = state.goals.find((x) => x.id === goalId);
+    if (!g) return;
+    const isWithdraw = mode === "withdraw";
+    const html = `
+      <div style="font-size:13px; color:var(--muted);">${escapeHtml(g.emoji)} ${escapeHtml(g.name)} · Actual: <strong class="tabular">${fmt(g.current)}</strong></div>
+      <input id="gf-amount" class="input tabular" type="text" inputmode="decimal" placeholder="0,00" style="font-size:24px; font-weight:800;" />
+      <input id="gf-note" class="input" type="text" placeholder="Nota opcional" />
+    `;
+    openModal(isWithdraw ? "Retirar fondos" : "Aportar fondos", html, () => {
+      const val = parseAmt(document.getElementById("gf-amount").value);
+      if (!Number.isFinite(val) || val <= 0) { showToast("Introduce un importe válido"); return; }
+      const signed = isWithdraw ? -Math.min(val, g.current) : val;
+      if (!signed) return;
+      g.current = Math.max(0, g.current + signed);
+      g.contributions = g.contributions || [];
+      g.contributions.push({ id: uid("gc"), amount: signed, date: new Date().toISOString(), note: document.getElementById("gf-note").value.trim() });
+      saveState(); closeModal(); render();
+      showToast(isWithdraw ? "Retirada registrada" : "¡Aportación añadida!");
+    }, "Confirmar");
+  }
+
+  function openRecurringModal(existingId = null) {
+    const existing = existingId ? state.recurring.find((r) => r.id === existingId) : null;
+    const html = `
+      <select id="r-type" class="select">
+        <option value="expense" ${!existing || existing.type === "expense" ? "selected" : ""}>Gasto fijo / Suscripción</option>
+        <option value="income" ${existing && existing.type === "income" ? "selected" : ""}>Ingreso recurrente</option>
+      </select>
+      <input id="r-title" class="input" type="text" value="${existing ? escapeHtml(existing.title) : ""}" placeholder="Concepto (ej. Netflix, Alquiler)" />
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+        <input id="r-amount" class="input tabular" type="text" inputmode="decimal" value="${existing ? String(existing.amount).replace(".", ",") : ""}" placeholder="Importe" />
+        <select id="r-freq" class="select">
+          ${["weekly", "biweekly", "monthly", "quarterly", "yearly"].map((f) => `<option value="${f}" ${(existing ? existing.frequency : "monthly") === f ? "selected" : ""}>${freqLabel(f)}</option>`).join("")}
+        </select>
+      </div>
+      <select id="r-cat" class="select">
+        ${state.categories.map((c) => `<option value="${c.id}" ${(existing ? existing.categoryId : "c-subs") === c.id ? "selected" : ""}>${escapeHtml(c.emoji)} ${escapeHtml(c.name)}</option>`).join("")}
+      </select>
+      <input id="r-due" class="input" type="date" value="${existing ? existing.nextDue.slice(0, 10) : new Date().toISOString().slice(0, 10)}" />
+      <label style="display:flex; justify-content:space-between; align-items:center; font-size:14px;"><span>Es una suscripción</span><input id="r-sub" type="checkbox" ${!existing || existing.isSubscription ? "checked" : ""} /></label>
+      <label style="display:flex; justify-content:space-between; align-items:center; font-size:14px;"><span>Activo</span><input id="r-act" type="checkbox" ${!existing || existing.active ? "checked" : ""} /></label>
+      ${existing ? `<button type="button" id="r-delete" class="btn btn-danger">Eliminar recurrente</button>` : ""}
+    `;
+    openModal(existing ? "Editar recurrente" : "Nuevo recurrente", html, () => {
+      const title = document.getElementById("r-title").value.trim();
+      const amount = parseAmt(document.getElementById("r-amount").value);
+      if (!title || !Number.isFinite(amount) || amount <= 0) { showToast("Revisa concepto e importe"); return; }
+      const type = document.getElementById("r-type").value;
+      const frequency = document.getElementById("r-freq").value;
+      const categoryId = document.getElementById("r-cat").value;
+      const nextDue = new Date(document.getElementById("r-due").value + "T12:00:00").toISOString();
+      const isSubscription = type === "expense" && document.getElementById("r-sub").checked;
+      const active = document.getElementById("r-act").checked;
+      if (existing) {
+        Object.assign(existing, { title, amount, type, frequency, categoryId, nextDue, isSubscription, active });
+        showToast("Recurrente actualizado");
+      } else {
+        state.recurring.push({ id: uid("r"), title, amount, type, frequency, categoryId, nextDue, isSubscription, active });
+        showToast("Recurrente añadido");
+      }
+      saveState(); closeModal(); render();
+    });
+    const del = document.getElementById("r-delete");
+    if (del) del.onclick = () => {
+      state.recurring = state.recurring.filter((r) => r.id !== existing.id);
+      saveState(); closeModal(); render(); showToast("Recurrente eliminado");
+    };
+  }
+
+  function exportCSV() {
+    const header = ["Fecha", "Tipo", "Concepto", "Categoría", "Importe", "Nota"];
+    const rows = state.transactions
+      .slice()
+      .sort((a, b) => new Date(b.date) - new Date(a.date))
+      .map((t) => {
+        const cat = catById(t.categoryId).name;
+        const cells = [
+          t.date.slice(0, 10),
+          t.type === "income" ? "Ingreso" : "Gasto",
+          t.title,
+          cat,
+          t.amount.toFixed(2),
+          t.note || ""
+        ];
+        return cells.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(",");
+      });
+    const csv = "\uFEFF" + [header.join(","), ...rows].join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `micartera-movimientos-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    showToast("CSV exportado");
+  }
+
+  function openSettingsModal() {
+    const html = `
+      <div>
+        <label style="display:block; font-size:12px; color:var(--muted); margin-bottom:4px;">Moneda principal</label>
+        <select id="s-currency" class="select">
+          ${CURRENCIES.map((c) => `<option value="${c.code}" ${state.currency === c.code ? "selected" : ""}>${c.name}</option>`).join("")}
+        </select>
+      </div>
+      <div>
+        <label style="display:block; font-size:12px; color:var(--muted); margin-bottom:4px;">Tema visual</label>
+        <select id="s-theme" class="select">
+          <option value="auto" ${state.theme === "auto" ? "selected" : ""}>Automático (sistema)</option>
+          <option value="light" ${state.theme === "light" ? "selected" : ""}>Claro</option>
+          <option value="dark" ${state.theme === "dark" ? "selected" : ""}>Oscuro</option>
+        </select>
+      </div>
+      <div class="card" style="background:var(--card-alt); padding:12px; font-size:12px;">
+        <strong>🔒 Privacidad 100% local</strong>
+        <div style="color:var(--muted); margin-top:4px;">Tus datos se guardan exclusivamente en este dispositivo (<code style="font-size:11px;">localStorage</code>) y la app funciona sin conexión.</div>
+      </div>
+      <button type="button" id="s-export" class="btn btn-outline">Exportar movimientos a CSV</button>
+      <button type="button" id="s-demo" class="btn btn-primary">Restaurar datos de ejemplo</button>
+      <button type="button" id="s-clear" class="btn btn-danger">Borrar todos los datos</button>
+    `;
+    openModal("Ajustes", html, () => {
+      state.currency = document.getElementById("s-currency").value;
+      state.theme = document.getElementById("s-theme").value;
+      saveState(); closeModal(); render(); showToast("Ajustes guardados");
+    }, "Listo");
+    document.getElementById("s-export").onclick = exportCSV;
+    document.getElementById("s-demo").onclick = () => {
+      state = buildSeedState(); saveState(); closeModal(); render(); showToast("Datos de ejemplo restaurados");
+    };
+    document.getElementById("s-clear").onclick = () => {
+      state.transactions = []; state.budgets = []; state.goals = []; state.recurring = [];
+      saveState(); closeModal(); render(); showToast("Datos borrados");
+    };
+  }
+
+  function bindContentEvents() {
+    const root = document.getElementById("app-content");
+    root.querySelectorAll("[data-month-delta]").forEach((btn) => (btn.onclick = () => {
+      selectedMonth = new Date(selectedMonth.getFullYear(), selectedMonth.getMonth() + Number(btn.dataset.monthDelta), 1);
+      selectedSliceId = null;
+      render();
+    }));
+    root.querySelectorAll("[data-month-reset]").forEach((btn) => (btn.onclick = () => {
+      const now = new Date();
+      selectedMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+      selectedSliceId = null;
+      render();
+    }));
+    root.querySelectorAll("[data-goto]").forEach((btn) => (btn.onclick = () => {
+      currentTab = btn.dataset.goto;
+      selectedGoalId = null;
+      render();
+    }));
+    root.querySelectorAll("[data-slice]").forEach((el) => (el.onclick = () => {
+      const id = el.dataset.slice;
+      selectedSliceId = selectedSliceId === id ? null : id;
+      render();
+    }));
+    root.querySelectorAll("[data-clear-slice]").forEach((el) => (el.onclick = () => {
+      selectedSliceId = null;
+      render();
+    }));
+    root.querySelectorAll("[data-edit-tx]").forEach((el) => (el.onclick = () => openTxModal(el.dataset.editTx)));
+    root.querySelectorAll("[data-edit-budget]").forEach((el) => (el.onclick = () => openBudgetModal(el.dataset.editBudget)));
+    root.querySelectorAll("[data-open-goal]").forEach((el) => (el.onclick = () => { selectedGoalId = el.dataset.openGoal; render(); }));
+    root.querySelectorAll("[data-close-goal]").forEach((el) => (el.onclick = () => { selectedGoalId = null; render(); }));
+    root.querySelectorAll("[data-goal-fund]").forEach((el) => (el.onclick = () => openGoalFundModal(el.dataset.goalId, el.dataset.goalFund)));
+    root.querySelectorAll("[data-edit-goal]").forEach((el) => (el.onclick = () => openGoalModal(el.dataset.editGoal)));
+    root.querySelectorAll("[data-delete-goal]").forEach((el) => (el.onclick = () => {
+      state.goals = state.goals.filter((g) => g.id !== el.dataset.deleteGoal);
+      selectedGoalId = null; saveState(); render(); showToast("Meta eliminada");
+    }));
+    root.querySelectorAll("[data-edit-rec]").forEach((el) => (el.onclick = () => openRecurringModal(el.dataset.editRec)));
+    root.querySelectorAll("[data-record-rec]").forEach((el) => (el.onclick = () => {
+      const r = state.recurring.find((x) => x.id === el.dataset.recordRec);
+      if (!r) return;
+      state.transactions.push({ id: uid("tx"), title: r.title, amount: r.amount, type: r.type, date: new Date().toISOString(), categoryId: r.categoryId, note: "Pago recurrente" });
+      const next = new Date(r.nextDue);
+      if (r.frequency === "weekly") next.setDate(next.getDate() + 7);
+      else if (r.frequency === "biweekly") next.setDate(next.getDate() + 14);
+      else if (r.frequency === "quarterly") next.setMonth(next.getMonth() + 3);
+      else if (r.frequency === "yearly") next.setFullYear(next.getFullYear() + 1);
+      else next.setMonth(next.getMonth() + 1);
+      r.nextDue = next.toISOString();
+      saveState(); render(); showToast(`"${r.title}" registrado hoy`);
+    }));
+
+    const searchEl = document.getElementById("tx-search");
+    if (searchEl) searchEl.oninput = (e) => {
+      txSearch = e.target.value;
+      render();
+      const s = document.getElementById("tx-search");
+      if (s) { s.focus(); s.setSelectionRange(s.value.length, s.value.length); }
+    };
+    root.querySelectorAll("[data-tx-type]").forEach((btn) => (btn.onclick = () => { txTypeFilter = btn.dataset.txType; render(); }));
+    const catSel = document.getElementById("tx-cat-filter");
+    if (catSel) catSel.onchange = (e) => { txCatFilter = e.target.value; render(); };
+  }
+
+  // Static navigation
+  document.querySelectorAll(".tab-btn").forEach((btn) => (btn.onclick = () => {
+    currentTab = btn.dataset.tab;
+    selectedGoalId = null;
+    render();
+  }));
+  document.getElementById("nav-settings-btn").onclick = openSettingsModal;
+  document.getElementById("nav-add-btn").onclick = () => {
+    if (currentTab === "budgets") openBudgetModal();
+    else if (currentTab === "goals") openGoalModal();
+    else if (currentTab === "recurring") openRecurringModal();
+    else openTxModal();
+  };
+  document.getElementById("modal-cancel").onclick = closeModal;
+  document.getElementById("modal-save").onclick = () => { if (activeModalSave) activeModalSave(); };
+  document.getElementById("modal-root").onclick = (e) => { if (e.target.id === "modal-root") closeModal(); };
+
+  // PWA Service Worker & Install prompt
+  if ("serviceWorker" in navigator) {
+    window.addEventListener("load", () => {
+      navigator.serviceWorker.register("./sw.js").catch(() => {});
+    });
+  }
+
+  const installBtn = document.getElementById("install-pwa-btn");
+  window.addEventListener("beforeinstallprompt", (e) => {
+    e.preventDefault();
+    deferredInstallPrompt = e;
+    installBtn.classList.remove("hidden");
+  });
+  installBtn.onclick = async () => {
+    if (!deferredInstallPrompt) return;
+    deferredInstallPrompt.prompt();
+    await deferredInstallPrompt.userChoice;
+    deferredInstallPrompt = null;
+    installBtn.classList.add("hidden");
+  };
+
+  render();
+})();
