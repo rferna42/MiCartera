@@ -1002,30 +1002,76 @@
     }
 
     const assets = state.assets || [];
-    const totalVal = assets.reduce((s, a) => s + (Number(a.currentValue) || 0), 0);
+    const totalInvested = assets.reduce((s, a) => s + (Number(a.currentValue) || 0), 0);
     const totalInit = assets.reduce((s, a) => s + (Number(a.initialValue) || 0), 0);
-    const gain = totalVal - totalInit;
+    const gain = totalInvested - totalInit;
     const gainPct = totalInit > 0 ? (gain / totalInit) * 100 : 0;
+
+    const savingsAcc = state.savingsAccount || { name: "Cuenta de ahorro", initialBalance: 0 };
+    const savingsInitial = Number(savingsAcc.initialBalance) || 0;
+    const goalsSaved = (state.goals || []).reduce((s, g) => s + (Number(g.current) || 0), 0);
+    const savingsTotal = savingsInitial + goalsSaved;
+
+    const grandTotal = totalInvested + savingsTotal;
 
     return `
       <div class="hero-card">
         <div class="hero-top">
           <div>
-            <div class="hero-label">Patrimonio invertido</div>
-            <div class="hero-balance tabular">${fmt(totalVal)}</div>
+            <div class="hero-label">Patrimonio total</div>
+            <div class="hero-balance tabular">${fmt(grandTotal)}</div>
           </div>
-          ${totalInit > 0 ? `<div class="savings-pill">Rentab.<strong>${gain >= 0 ? "+" : ""}${gainPct.toFixed(1)}%</strong></div>` : ""}
+          ${totalInit > 0 ? `<div class="savings-pill">Rentab. inv.<strong>${gain >= 0 ? "+" : ""}${gainPct.toFixed(1)}%</strong></div>` : ""}
+        </div>
+        <div class="hero-metrics">
+          <div class="hero-metric">
+            <div class="hero-metric-icon">🏦</div>
+            <div style="min-width:0;">
+              <div style="font-size:11px; opacity:.8;">Ahorro</div>
+              <div style="font-size:14px; font-weight:700;" class="tabular truncate">${fmtCompact(savingsTotal)}</div>
+            </div>
+          </div>
+          <div class="hero-metric">
+            <div class="hero-metric-icon">📈</div>
+            <div style="min-width:0;">
+              <div style="font-size:11px; opacity:.8;">Inversiones</div>
+              <div style="font-size:14px; font-weight:700;" class="tabular truncate">${fmtCompact(totalInvested)}</div>
+            </div>
+          </div>
         </div>
         <div class="hero-footer">
-          <span>Capital inicial: <strong class="tabular">${fmtCompact(totalInit)}</strong></span>
+          <span>Capital inv. inicial: <strong class="tabular">${fmtCompact(totalInit)}</strong></span>
           <strong class="tabular" style="color:${gain >= 0 ? "#A7F3D0" : "#FECACA"}">${fmt(gain, true)}</strong>
+        </div>
+      </div>
+
+      <!-- Cuenta de ahorro vinculada a Metas -->
+      <div class="card" style="display:flex; flex-direction:column; gap:10px;">
+        <div style="display:flex; align-items:center; gap:12px;">
+          <div class="badge" style="background:#0A84FF26;">🏦</div>
+          <div style="flex:1; min-width:0;">
+            <div style="font-size:15px; font-weight:700;" class="truncate">${escapeHtml(savingsAcc.name || "Cuenta de ahorro")}</div>
+            <div style="font-size:12px; color:var(--muted);">Saldo inicial + ahorro en Metas</div>
+          </div>
+          <div style="text-align:right; flex-shrink:0;">
+            <div class="tabular" style="font-size:16px; font-weight:800;">${fmt(savingsTotal)}</div>
+            <div class="tabular" style="font-size:12px; font-weight:700; color:${INCOME_COLOR}">+${fmtCompact(goalsSaved)} metas</div>
+          </div>
+        </div>
+        <div style="display:flex; justify-content:space-between; font-size:12px; color:var(--muted); padding-top:6px; border-top:1px solid var(--border);">
+          <span>Capital inicial: <strong class="tabular" style="color:var(--text);">${fmt(savingsInitial)}</strong></span>
+          <span>Ahorrado en metas: <strong class="tabular" style="color:${INCOME_COLOR};">${fmt(goalsSaved)}</strong></span>
+        </div>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+          <button data-edit-savings="1" class="btn btn-primary" style="padding:8px 10px; font-size:12px;">Configurar saldo</button>
+          <button data-goto="goals" class="btn btn-outline" style="padding:8px 10px; font-size:12px;">Ir a Metas</button>
         </div>
       </div>
 
       ${assets.length ? `
         <div class="card">
           <div class="card-title-row">
-            <h2 class="card-title">Evolución mensual</h2>
+            <h2 class="card-title">Evolución inversiones</h2>
             <span style="font-size:12px; color:var(--muted);">Últimos registros</span>
           </div>
           ${renderPatrimonioChartSVG(assets)}
@@ -1565,6 +1611,7 @@
       saveState(); render(); showToast(`"${r.title}" registrado hoy`);
     }));
 
+    root.querySelectorAll("[data-edit-savings]").forEach((el) => (el.onclick = () => openSavingsAccountModal()));
     root.querySelectorAll("[data-open-asset]").forEach((el) => (el.onclick = () => { selectedAssetId = el.dataset.openAsset; render(); }));
     root.querySelectorAll("[data-close-asset]").forEach((el) => (el.onclick = () => { selectedAssetId = null; render(); }));
     root.querySelectorAll("[data-update-asset]").forEach((el) => (el.onclick = () => openAssetUpdateModal(el.dataset.updateAsset)));
@@ -1584,6 +1631,34 @@
     root.querySelectorAll("[data-tx-type]").forEach((btn) => (btn.onclick = () => { txTypeFilter = btn.dataset.txType; render(); }));
     const catSel = document.getElementById("tx-cat-filter");
     if (catSel) catSel.onchange = (e) => { txCatFilter = e.target.value; render(); };
+  }
+
+  function openSavingsAccountModal() {
+    const acc = state.savingsAccount || { name: "Cuenta de ahorro", initialBalance: 0 };
+    const goalsSaved = (state.goals || []).reduce((s, g) => s + (Number(g.current) || 0), 0);
+    const html = `
+      <div>
+        <label style="display:block; font-size:12px; color:var(--muted); margin-bottom:4px;">Nombre de la cuenta</label>
+        <input id="sa-name" class="input" type="text" value="${escapeHtml(acc.name || "Cuenta de ahorro")}" placeholder="Cuenta de ahorro" />
+      </div>
+      <div>
+        <label style="display:block; font-size:12px; color:var(--muted); margin-bottom:4px;">Capital inicial (${state.currency})</label>
+        <input id="sa-initial" class="input tabular" type="text" inputmode="decimal" value="${String(acc.initialBalance || 0).replace(".", ",")}" placeholder="0,00" style="font-size:24px; font-weight:800;" />
+        <div style="font-size:12px; color:var(--muted); margin-top:6px;">
+          A este saldo se suma automáticamente lo que ahorres en <strong>Metas</strong> (actualmente <strong class="tabular">${fmt(goalsSaved)}</strong>).
+        </div>
+      </div>
+    `;
+    openModal("Cuenta de ahorro", html, () => {
+      const name = document.getElementById("sa-name").value.trim() || "Cuenta de ahorro";
+      const initVal = parseAmt(document.getElementById("sa-initial").value);
+      if (!Number.isFinite(initVal) || initVal < 0) {
+        showToast("Introduce un saldo inicial válido");
+        return;
+      }
+      state.savingsAccount = { name, initialBalance: initVal };
+      saveState(); closeModal(); render(); showToast("Cuenta de ahorro actualizada");
+    }, "Guardar");
   }
 
   function openAssetUpdateModal(assetId) {
