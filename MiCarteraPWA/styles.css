@@ -316,7 +316,7 @@ html, body {
   border: 1px solid var(--border);
   background: var(--card-alt);
   color: var(--text);
-  font-size: 14px;
+  font-size: 16px;
   font-family: inherit;
 }
 
