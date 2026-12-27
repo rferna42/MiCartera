@@ -1501,6 +1501,91 @@
     showToast("CSV exportado");
   }
 
+  function parseCSVLine(line) {
+    const out = [];
+    let cur = "";
+    let inQuotes = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (inQuotes) {
+        if (ch === '"' && line[i + 1] === '"') { cur += '"'; i++; }
+        else if (ch === '"') { inQuotes = false; }
+        else { cur += ch; }
+      } else {
+        if (ch === '"') { inQuotes = true; }
+        else if (ch === ",") { out.push(cur); cur = ""; }
+        else { cur += ch; }
+      }
+    }
+    out.push(cur);
+    return out;
+  }
+
+  function importCSVText(text) {
+    const cleaned = String(text || "").replace(/^\uFEFF/, "");
+    const lines = cleaned.split(/\r?\n/).filter((l) => l.trim().length > 0);
+    if (lines.length < 2) {
+      showToast("El archivo CSV está vacío o no es válido");
+      return;
+    }
+
+    const existingKeys = new Set(
+      state.transactions.map((t) => `${t.date.slice(0, 10)}|${t.type}|${t.title.trim().toLowerCase()}|${Number(t.amount).toFixed(2)}`)
+    );
+
+    let added = 0;
+    let skipped = 0;
+
+    for (let i = 1; i < lines.length; i++) {
+      const cols = parseCSVLine(lines[i]);
+      if (cols.length < 5) continue;
+      const dateStr = (cols[0] || "").trim();
+      const typeStr = (cols[1] || "").trim().toLowerCase();
+      const title = (cols[2] || "").trim();
+      const catName = (cols[3] || "").trim();
+      const amount = parseAmt(cols[4]);
+      const note = (cols[5] || "").trim();
+
+      if (!title || !Number.isFinite(amount) || amount <= 0 || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+        continue;
+      }
+
+      const type = typeStr.startsWith("ing") || typeStr === "income" ? "income" : "expense";
+      const key = `${dateStr}|${type}|${title.toLowerCase()}|${amount.toFixed(2)}`;
+      if (existingKeys.has(key)) {
+        skipped++;
+        continue;
+      }
+
+      let cat = state.categories.find((c) => c.name.toLowerCase() === catName.toLowerCase());
+      if (!cat) {
+        cat = state.categories.find((c) => c.id === (type === "income" ? "c-other-i" : "c-other-e")) || state.categories[0];
+      }
+
+      state.transactions.push({
+        id: uid("tx"),
+        title,
+        amount,
+        type,
+        date: new Date(dateStr + "T12:00:00").toISOString(),
+        categoryId: cat ? cat.id : (type === "income" ? "c-other-i" : "c-other-e"),
+        note
+      });
+      existingKeys.add(key);
+      added++;
+    }
+
+    saveState();
+    render();
+    if (added > 0) {
+      showToast(`${added} importados${skipped ? ` (${skipped} ya existían)` : ""}`);
+    } else if (skipped > 0) {
+      showToast(`Todos los movimientos (${skipped}) ya existían`);
+    } else {
+      showToast("No se encontraron movimientos válidos en el CSV");
+    }
+  }
+
   function openSettingsModal() {
     const startDay = getMonthStartDay();
     const dayOptions = Array.from({ length: 28 }, (_, i) => i + 1)
@@ -1533,6 +1618,8 @@
         <div style="color:var(--muted); margin-top:4px;">Tus datos se guardan exclusivamente en este dispositivo (<code style="font-size:11px;">localStorage</code>) y la app funciona sin conexión.</div>
       </div>
       <button type="button" id="s-export" class="btn btn-outline">Exportar movimientos a CSV</button>
+      <button type="button" id="s-import" class="btn btn-outline">Importar movimientos desde CSV</button>
+      <input id="s-import-file" type="file" accept=".csv,text/csv" class="hidden" />
       <button type="button" id="s-demo" class="btn btn-primary">Restaurar datos de ejemplo</button>
       <button type="button" id="s-clear" class="btn btn-danger">Borrar todos los datos</button>
     `;
@@ -1547,6 +1634,20 @@
       saveState(); closeModal(); render(); showToast("Ajustes guardados");
     }, "Listo");
     document.getElementById("s-export").onclick = exportCSV;
+    const importInput = document.getElementById("s-import-file");
+    document.getElementById("s-import").onclick = () => importInput.click();
+    importInput.onchange = (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        importCSVText(reader.result);
+        closeModal();
+      };
+      reader.onerror = () => showToast("No se pudo leer el archivo");
+      reader.readAsText(file, "UTF-8");
+      importInput.value = "";
+    };
     document.getElementById("s-demo").onclick = () => {
       const keepStartDay = getMonthStartDay();
       state = buildSeedState();
