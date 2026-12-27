@@ -2,9 +2,11 @@ import SwiftUI
 
 struct MonthSelectorView: View {
     @Binding var selectedMonth: Date
+    @AppStorage("monthStartDay") private var monthStartDay = 1
 
     private var isCurrentMonth: Bool {
-        selectedMonth.isSameMonth(as: Date())
+        let nowCycle = Date().cycleDate(startDay: monthStartDay)
+        return Calendar.current.isDate(selectedMonth, equalTo: nowCycle, toGranularity: .month)
     }
 
     var body: some View {
@@ -28,10 +30,15 @@ struct MonthSelectorView: View {
                 Text(selectedMonth.spanishMonthYear)
                     .font(.headline)
                     .contentTransition(.numericText())
+                if let range = selectedMonth.cycleRangeLabel(startDay: monthStartDay) {
+                    Text(range)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
                 if !isCurrentMonth {
                     Button("Volver a este mes") {
                         withAnimation(.snappy) {
-                            selectedMonth = Date().startOfMonth
+                            selectedMonth = Date().cycleDate(startDay: monthStartDay)
                         }
                     }
                     .font(.caption2.weight(.medium))

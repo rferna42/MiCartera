@@ -27,10 +27,55 @@ extension Date {
         Calendar.current.date(byAdding: .month, value: value, to: self) ?? self
     }
 
-    func isSameMonth(as other: Date) -> Bool {
+    static var configuredMonthStartDay: Int {
+        let value = UserDefaults.standard.integer(forKey: "monthStartDay")
+        return (1...28).contains(value) ? value : 1
+    }
+
+    func cycleDate(startDay: Int = Date.configuredMonthStartDay) -> Date {
         let calendar = Calendar.current
-        return calendar.component(.month, from: self) == calendar.component(.month, from: other)
-            && calendar.component(.year, from: self) == calendar.component(.year, from: other)
+        let day = calendar.component(.day, from: self)
+        let base = startOfMonth
+        if startDay > 1 && day >= startDay {
+            return calendar.date(byAdding: .month, value: 1, to: base) ?? base
+        }
+        return base
+    }
+
+    func cycleBounds(startDay: Int = Date.configuredMonthStartDay) -> (start: Date, end: Date) {
+        let calendar = Calendar.current
+        let base = startOfMonth
+        if startDay <= 1 {
+            return (base, endOfMonth)
+        }
+        let prevMonth = calendar.date(byAdding: .month, value: -1, to: base) ?? base
+        var startComps = calendar.dateComponents([.year, .month], from: prevMonth)
+        startComps.day = startDay
+        startComps.hour = 0; startComps.minute = 0; startComps.second = 0
+        let start = calendar.date(from: startComps) ?? prevMonth
+
+        var endComps = calendar.dateComponents([.year, .month], from: base)
+        endComps.day = max(startDay - 1, 1)
+        endComps.hour = 23; endComps.minute = 59; endComps.second = 59
+        let end = calendar.date(from: endComps) ?? endOfMonth
+        return (start, end)
+    }
+
+    func cycleRangeLabel(startDay: Int = Date.configuredMonthStartDay) -> String? {
+        guard startDay > 1 else { return nil }
+        let bounds = cycleBounds(startDay: startDay)
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "es_ES")
+        formatter.dateFormat = "d MMM"
+        let s = formatter.string(from: bounds.start).replacingOccurrences(of: ".", with: "")
+        let e = formatter.string(from: bounds.end).replacingOccurrences(of: ".", with: "")
+        return "\(s) – \(e)"
+    }
+
+    func isSameMonth(as other: Date) -> Bool {
+        let startDay = Date.configuredMonthStartDay
+        let bounds = other.cycleBounds(startDay: startDay)
+        return self >= bounds.start && self <= bounds.end
     }
 
     var spanishMonthYear: String {

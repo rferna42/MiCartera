@@ -79,6 +79,7 @@
     return {
       currency: "EUR",
       theme: "auto",
+      monthStartDay: 1,
       categories: JSON.parse(JSON.stringify(DEFAULT_CATEGORIES)),
       transactions,
       budgets: [
@@ -132,8 +133,51 @@
   }
 
   let state = loadState();
+  if (!Number.isInteger(state.monthStartDay) || state.monthStartDay < 1 || state.monthStartDay > 28) {
+    state.monthStartDay = 1;
+  }
+
+  function getMonthStartDay() {
+    const d = Number(state.monthStartDay);
+    return Number.isInteger(d) && d >= 1 && d <= 28 ? d : 1;
+  }
+
+  function cycleDateFor(date, startDay = getMonthStartDay()) {
+    const d = new Date(date);
+    if (startDay > 1 && d.getDate() >= startDay) {
+      return new Date(d.getFullYear(), d.getMonth() + 1, 1);
+    }
+    return new Date(d.getFullYear(), d.getMonth(), 1);
+  }
+
+  function currentCycleDate() {
+    return cycleDateFor(new Date(), getMonthStartDay());
+  }
+
+  function cycleBounds(refDate, startDay = getMonthStartDay()) {
+    const y = refDate.getFullYear();
+    const m = refDate.getMonth();
+    if (startDay === 1) {
+      return {
+        start: new Date(y, m, 1, 0, 0, 0, 0),
+        end: new Date(y, m + 1, 0, 23, 59, 59, 999)
+      };
+    }
+    return {
+      start: new Date(y, m - 1, startDay, 0, 0, 0, 0),
+      end: new Date(y, m, startDay - 1, 23, 59, 59, 999)
+    };
+  }
+
+  function cycleRangeLabel(refDate, startDay = getMonthStartDay()) {
+    if (startDay === 1) return "";
+    const { start, end } = cycleBounds(refDate, startDay);
+    const fmtDay = (dt) => dt.toLocaleDateString("es-ES", { day: "numeric", month: "short" }).replace(".", "");
+    return `${fmtDay(start)} – ${fmtDay(end)}`;
+  }
+
   let currentTab = "dashboard";
-  let selectedMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
+  let selectedMonth = currentCycleDate();
   let selectedSliceId = null;
   let selectedGoalId = null;
   let txSearch = "";
@@ -202,7 +246,8 @@
 
   function isSameMonth(iso, refDate) {
     const d = new Date(iso);
-    return d.getMonth() === refDate.getMonth() && d.getFullYear() === refDate.getFullYear();
+    const { start, end } = cycleBounds(refDate, getMonthStartDay());
+    return d >= start && d <= end;
   }
 
   function daysFromToday(iso) {
@@ -1180,7 +1225,18 @@
   }
 
   function openSettingsModal() {
+    const startDay = getMonthStartDay();
+    const dayOptions = Array.from({ length: 28 }, (_, i) => i + 1)
+      .map((d) => `<option value="${d}" ${startDay === d ? "selected" : ""}>Día ${d}${d === 1 ? " (mes natural)" : d === 25 ? " (ideal nómina 25)" : ""}</option>`)
+      .join("");
     const html = `
+      <div>
+        <label style="display:block; font-size:12px; color:var(--muted); margin-bottom:4px;">Día de inicio del mes financiero</label>
+        <select id="s-startday" class="select">
+          ${dayOptions}
+        </select>
+        <div style="font-size:11px; color:var(--muted); margin-top:4px;">Si cobras el día 25, selecciona <strong>Día 25</strong>: los movimientos del 25 al 30/31 contarán automáticamente en el mes siguiente (ej. 25 dic – 24 ene = Enero).</div>
+      </div>
       <div>
         <label style="display:block; font-size:12px; color:var(--muted); margin-bottom:4px;">Moneda principal</label>
         <select id="s-currency" class="select">
@@ -1204,13 +1260,22 @@
       <button type="button" id="s-clear" class="btn btn-danger">Borrar todos los datos</button>
     `;
     openModal("Ajustes", html, () => {
+      const prevStart = getMonthStartDay();
+      state.monthStartDay = Number(document.getElementById("s-startday").value) || 1;
       state.currency = document.getElementById("s-currency").value;
       state.theme = document.getElementById("s-theme").value;
+      if (state.monthStartDay !== prevStart) {
+        selectedMonth = currentCycleDate();
+      }
       saveState(); closeModal(); render(); showToast("Ajustes guardados");
     }, "Listo");
     document.getElementById("s-export").onclick = exportCSV;
     document.getElementById("s-demo").onclick = () => {
-      state = buildSeedState(); saveState(); closeModal(); render(); showToast("Datos de ejemplo restaurados");
+      const keepStartDay = getMonthStartDay();
+      state = buildSeedState();
+      state.monthStartDay = keepStartDay;
+      selectedMonth = currentCycleDate();
+      saveState(); closeModal(); render(); showToast("Datos de ejemplo restaurados");
     };
     document.getElementById("s-clear").onclick = () => {
       state.transactions = []; state.budgets = []; state.goals = []; state.recurring = [];
@@ -1226,8 +1291,7 @@
       render();
     }));
     root.querySelectorAll("[data-month-reset]").forEach((btn) => (btn.onclick = () => {
-      const now = new Date();
-      selectedMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+      selectedMonth = currentCycleDate();
       selectedSliceId = null;
       render();
     }));

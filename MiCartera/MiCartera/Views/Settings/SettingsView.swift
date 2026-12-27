@@ -8,6 +8,7 @@ struct SettingsView: View {
 
     @AppStorage("selectedCurrencyCode") private var currencyCode = CurrencyFormatter.defaultCurrencyCode
     @AppStorage("biometricLockEnabled") private var biometricLockEnabled = false
+    @AppStorage("monthStartDay") private var monthStartDay = 1
 
     @State private var showingDemoConfirmation = false
     @State private var showingClearConfirmation = false
@@ -16,7 +17,14 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Preferencias") {
+                Section {
+                    Picker("Inicio del mes financiero", selection: $monthStartDay) {
+                        ForEach(1...28, id: \.self) { day in
+                            Text("Día \(day)\(day == 1 ? " (mes natural)" : day == 25 ? " (ideal nómina 25)" : "")")
+                                .tag(day)
+                        }
+                    }
+
                     Picker("Moneda principal", selection: $currencyCode) {
                         ForEach(CurrencyFormatter.supportedCurrencies, id: \.code) { currency in
                             Text(currency.name).tag(currency.code)
