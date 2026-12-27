@@ -124,8 +124,8 @@ html, body {
   max-width: 520px;
   z-index: 20;
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  padding: 8px 4px calc(10px + env(safe-area-inset-bottom));
+  grid-template-columns: repeat(6, 1fr);
+  padding: 8px 2px calc(10px + env(safe-area-inset-bottom));
   background: color-mix(in srgb, var(--card) 92%, transparent);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);

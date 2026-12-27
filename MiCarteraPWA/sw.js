@@ -1,9 +1,9 @@
-const CACHE_NAME = "micartera-pwa-v4";
+const CACHE_NAME = "micartera-pwa-v5";
 const ASSETS = [
   "./",
   "./index.html",
   "./styles.css?v=4",
-  "./app.js",
+  "./app.js?v=5",
   "./manifest.webmanifest",
   "./icons/icon-192.png",
   "./icons/icon-512.png",

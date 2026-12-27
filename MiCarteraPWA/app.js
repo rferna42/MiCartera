@@ -120,8 +120,50 @@
         { id: uid("r"), title: "Spotify Premium", amount: 10.99, type: "expense", frequency: "monthly", nextDue: daysFromNowISO(11), active: true, isSubscription: true, categoryId: "c-subs" },
         { id: uid("r"), title: "iCloud+ 2TB", amount: 9.99, type: "expense", frequency: "monthly", nextDue: daysFromNowISO(15), active: true, isSubscription: true, categoryId: "c-subs" },
         { id: uid("r"), title: "Gimnasio", amount: 39.90, type: "expense", frequency: "monthly", nextDue: daysFromNowISO(10), active: true, isSubscription: true, categoryId: "c-health" }
-      ]
+      ],
+      assets: buildDefaultAssets()
     };
+  }
+
+  function buildDefaultAssets() {
+    return [
+      {
+        id: "a-pension",
+        name: "Plan de pensiones",
+        type: "pension",
+        emoji: "🏛️",
+        color: "#5E5CE6",
+        currentValue: 12450,
+        initialValue: 10000,
+        note: "Actualízalo cada mes con el valor de tu banco",
+        history: [
+          { id: uid("ah"), date: isoDate(5, 28), value: 11200, note: "Cierre mensual" },
+          { id: uid("ah"), date: isoDate(4, 28), value: 11420, note: "" },
+          { id: uid("ah"), date: isoDate(3, 28), value: 11680, note: "" },
+          { id: uid("ah"), date: isoDate(2, 28), value: 11910, note: "" },
+          { id: uid("ah"), date: isoDate(1, 28), value: 12180, note: "" },
+          { id: uid("ah"), date: isoDate(0, 27), value: 12450, note: "Valor actual" }
+        ]
+      },
+      {
+        id: "a-etf",
+        name: "Inversión ETF",
+        type: "etf",
+        emoji: "📈",
+        color: "#00A878",
+        currentValue: 8320,
+        initialValue: 7000,
+        note: "MSCI World / S&P 500",
+        history: [
+          { id: uid("ah"), date: isoDate(5, 28), value: 7350, note: "Cierre mensual" },
+          { id: uid("ah"), date: isoDate(4, 28), value: 7520, note: "" },
+          { id: uid("ah"), date: isoDate(3, 28), value: 7740, note: "" },
+          { id: uid("ah"), date: isoDate(2, 28), value: 7910, note: "" },
+          { id: uid("ah"), date: isoDate(1, 28), value: 8100, note: "" },
+          { id: uid("ah"), date: isoDate(0, 27), value: 8320, note: "Valor actual" }
+        ]
+      }
+    ];
   }
 
   function loadState() {
@@ -135,6 +177,9 @@
   let state = loadState();
   if (!Number.isInteger(state.monthStartDay) || state.monthStartDay < 1 || state.monthStartDay > 28) {
     state.monthStartDay = 1;
+  }
+  if (!Array.isArray(state.assets)) {
+    state.assets = buildDefaultAssets();
   }
 
   function getMonthStartDay() {
@@ -180,6 +225,7 @@
   let selectedMonth = currentCycleDate();
   let selectedSliceId = null;
   let selectedGoalId = null;
+  let selectedAssetId = null;
   let txSearch = "";
   let txTypeFilter = "all";
   let txCatFilter = "all";
@@ -887,6 +933,189 @@
     `;
   }
 
+  function assetTypeLabel(type) {
+    return { pension: "Plan de pensiones", etf: "ETF / Inversión", other: "Otro activo" }[type] || "Activo";
+  }
+
+  function renderPatrimonioChartSVG(assets) {
+    const monthTotals = {};
+    assets.forEach((a) => {
+      (a.history || []).forEach((h) => {
+        const key = String(h.date || "").slice(0, 7);
+        if (!key) return;
+        if (!monthTotals[key]) monthTotals[key] = 0;
+        monthTotals[key] += Number(h.value) || 0;
+      });
+    });
+    const keys = Object.keys(monthTotals).sort().slice(-12);
+    if (keys.length < 2) {
+      return `<div style="padding:18px 0; text-align:center; font-size:13px; color:var(--muted);">Actualiza el valor de tus activos al menos 2 meses para ver la evolución.</div>`;
+    }
+    const vals = keys.map((k) => monthTotals[k]);
+    const minVal = Math.min(...vals);
+    const maxVal = Math.max(...vals);
+    const span = Math.max(maxVal - minVal, maxVal * 0.08, 100);
+    const lo = Math.max(0, minVal - span * 0.25);
+    const hi = maxVal + span * 0.15;
+
+    const w = 340, h = 148, padX = 16, topY = 16, baseY = 120;
+    const plotW = w - padX * 2, plotH = baseY - topY;
+    const pts = keys.map((k, i) => {
+      const x = padX + (i / (keys.length - 1)) * plotW;
+      const y = baseY - ((monthTotals[k] - lo) / (hi - lo)) * plotH;
+      const [yy, mm] = k.split("-");
+      const lbl = shortMonth(new Date(Number(yy), Number(mm) - 1, 1));
+      return { x, y, val: monthTotals[k], lbl };
+    });
+
+    const lineD = pts.map((p, i) => `${i === 0 ? "M" : "L"}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
+    const areaD = `${lineD} L${pts[pts.length - 1].x.toFixed(1)},${baseY} L${pts[0].x.toFixed(1)},${baseY} Z`;
+
+    return `
+      <div style="display:flex; justify-content:space-between; font-size:12px; color:var(--muted); margin-bottom:6px;">
+        <span>Mín ${fmtCompact(minVal)}</span>
+        <span>Máx ${fmtCompact(maxVal)}</span>
+      </div>
+      <svg viewBox="0 0 ${w} ${h}" style="width:100%; height:auto; overflow:visible;">
+        <defs>
+          <linearGradient id="patrimGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="${ACCENT_COLOR}" stop-opacity="0.32" />
+            <stop offset="100%" stop-color="${ACCENT_COLOR}" stop-opacity="0.02" />
+          </linearGradient>
+        </defs>
+        <line x1="${padX}" y1="${baseY}" x2="${w - padX}" y2="${baseY}" stroke="currentColor" stroke-opacity="0.1" />
+        <path d="${areaD}" fill="url(#patrimGrad)" />
+        <path d="${lineD}" fill="none" stroke="${ACCENT_COLOR}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+        ${pts.map((p) => `
+          <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3.5" fill="${ACCENT_COLOR}" stroke="var(--card)" stroke-width="1.5"><title>${p.lbl}: ${fmt(p.val)}</title></circle>
+          <text x="${p.x.toFixed(1)}" y="138" text-anchor="middle" font-size="11" fill="currentColor" opacity="0.65">${p.lbl}</text>
+        `).join("")}
+      </svg>
+    `;
+  }
+
+  function renderPatrimonio() {
+    if (selectedAssetId) {
+      const a = (state.assets || []).find((x) => x.id === selectedAssetId);
+      if (a) return renderAssetDetail(a);
+      selectedAssetId = null;
+    }
+
+    const assets = state.assets || [];
+    const totalVal = assets.reduce((s, a) => s + (Number(a.currentValue) || 0), 0);
+    const totalInit = assets.reduce((s, a) => s + (Number(a.initialValue) || 0), 0);
+    const gain = totalVal - totalInit;
+    const gainPct = totalInit > 0 ? (gain / totalInit) * 100 : 0;
+
+    return `
+      <div class="hero-card">
+        <div class="hero-top">
+          <div>
+            <div class="hero-label">Patrimonio invertido</div>
+            <div class="hero-balance tabular">${fmt(totalVal)}</div>
+          </div>
+          ${totalInit > 0 ? `<div class="savings-pill">Rentab.<strong>${gain >= 0 ? "+" : ""}${gainPct.toFixed(1)}%</strong></div>` : ""}
+        </div>
+        <div class="hero-footer">
+          <span>Capital inicial: <strong class="tabular">${fmtCompact(totalInit)}</strong></span>
+          <strong class="tabular" style="color:${gain >= 0 ? "#A7F3D0" : "#FECACA"}">${fmt(gain, true)}</strong>
+        </div>
+      </div>
+
+      ${assets.length ? `
+        <div class="card">
+          <div class="card-title-row">
+            <h2 class="card-title">Evolución mensual</h2>
+            <span style="font-size:12px; color:var(--muted);">Últimos registros</span>
+          </div>
+          ${renderPatrimonioChartSVG(assets)}
+        </div>
+      ` : ""}
+
+      ${assets.length ? assets.map((a) => {
+        const diff = (Number(a.currentValue) || 0) - (Number(a.initialValue) || 0);
+        const pct = a.initialValue > 0 ? (diff / a.initialValue) * 100 : 0;
+        const lastHist = (a.history || []).slice().sort((x, y) => String(y.date).localeCompare(String(x.date)))[0];
+        const lastDateStr = lastHist ? new Date(lastHist.date).toLocaleDateString("es-ES", { month: "short", year: "numeric" }) : "Sin actualizar";
+        return `
+          <div class="card" style="display:flex; flex-direction:column; gap:10px;">
+            <button data-open-asset="${a.id}" style="border:0; background:transparent; color:inherit; display:flex; align-items:center; gap:12px; width:100%; text-align:left; cursor:pointer; padding:0;">
+              <div class="badge" style="background:${a.color}26;">${escapeHtml(a.emoji)}</div>
+              <div style="flex:1; min-width:0;">
+                <div style="font-size:15px; font-weight:700;" class="truncate">${escapeHtml(a.name)}</div>
+                <div style="font-size:12px; color:var(--muted);">${assetTypeLabel(a.type)} · Act. ${lastDateStr}</div>
+              </div>
+              <div style="text-align:right; flex-shrink:0;">
+                <div class="tabular" style="font-size:16px; font-weight:800;">${fmt(a.currentValue)}</div>
+                <div class="tabular" style="font-size:12px; font-weight:700; color:${diff >= 0 ? INCOME_COLOR : EXPENSE_COLOR}">${fmt(diff, true)} (${pct >= 0 ? "+" : ""}${pct.toFixed(1)}%)</div>
+              </div>
+            </button>
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; padding-top:4px; border-top:1px solid var(--border);">
+              <button data-update-asset="${a.id}" class="btn btn-primary" style="padding:8px 10px; font-size:12px;">Actualizar valor</button>
+              <button data-open-asset="${a.id}" class="btn btn-outline" style="padding:8px 10px; font-size:12px;">Ver histórico</button>
+            </div>
+          </div>
+        `;
+      }).join("") : `
+        <div class="card" style="text-align:center; padding:32px 16px;">
+          <div style="font-size:32px;">📈</div>
+          <div style="font-weight:700; margin-top:6px;">Sin activos registrados</div>
+          <div style="font-size:13px; color:var(--muted); margin-top:4px;">Pulsa + para añadir tu plan de pensiones, ETF o fondos.</div>
+        </div>
+      `}
+    `;
+  }
+
+  function renderAssetDetail(a) {
+    const diff = (Number(a.currentValue) || 0) - (Number(a.initialValue) || 0);
+    const pct = a.initialValue > 0 ? (diff / a.initialValue) * 100 : 0;
+    const hist = (a.history || []).slice().sort((x, y) => String(y.date).localeCompare(String(x.date)));
+
+    return `
+      <button data-close-asset="1" class="link-btn" style="font-size:14px; text-align:left;">‹ Volver a patrimonio</button>
+
+      <div class="card" style="display:flex; flex-direction:column; align-items:center; text-align:center; gap:10px; padding:20px 16px;">
+        <div class="badge" style="width:48px; height:48px; font-size:22px; background:${a.color}26;">${escapeHtml(a.emoji)}</div>
+        <div>
+          <div style="font-size:18px; font-weight:800;">${escapeHtml(a.name)}</div>
+          <div style="font-size:12px; color:var(--muted);">${assetTypeLabel(a.type)}</div>
+        </div>
+        <div class="tabular" style="font-size:30px; font-weight:800;">${fmt(a.currentValue)}</div>
+        <div class="tabular" style="font-size:13px; font-weight:700; color:${diff >= 0 ? INCOME_COLOR : EXPENSE_COLOR}">
+          ${fmt(diff, true)} (${pct >= 0 ? "+" : ""}${pct.toFixed(1)}%) vs. inicial (${fmtCompact(a.initialValue)})
+        </div>
+        ${a.note ? `<div style="font-size:12px; color:var(--muted);">${escapeHtml(a.note)}</div>` : ""}
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; width:100%; padding-top:4px;">
+          <button data-update-asset="${a.id}" class="btn btn-primary">Actualizar valor</button>
+          <button data-edit-asset="${a.id}" class="btn btn-outline">Editar activo</button>
+        </div>
+        <button data-delete-asset="${a.id}" class="link-btn" style="font-size:12px; color:${EXPENSE_COLOR}; margin-top:2px;">Eliminar activo</button>
+      </div>
+
+      <div class="card">
+        <div class="card-title-row"><h2 class="card-title">Histórico mensual</h2></div>
+        <div class="divide-y">
+          ${hist.length ? hist.map((h, idx) => {
+            const prev = hist[idx + 1];
+            const delta = prev ? (Number(h.value) - Number(prev.value)) : null;
+            return `
+              <div style="display:flex; justify-content:space-between; align-items:center; padding:9px 0;">
+                <div>
+                  <div style="font-size:13px; font-weight:600; text-transform:capitalize;">${new Date(h.date).toLocaleDateString("es-ES", { month: "long", year: "numeric" })}</div>
+                  <div style="font-size:12px; color:var(--muted);">${escapeHtml(h.note || new Date(h.date).toLocaleDateString("es-ES", { day: "numeric", month: "short" }))}</div>
+                </div>
+                <div style="text-align:right;">
+                  <div class="tabular" style="font-size:14px; font-weight:700;">${fmt(h.value)}</div>
+                  ${delta !== null ? `<div class="tabular" style="font-size:11px; font-weight:600; color:${delta >= 0 ? INCOME_COLOR : EXPENSE_COLOR}">${fmt(delta, true)}</div>` : ""}
+                </div>
+              </div>
+            `;
+          }).join("") : `<div style="padding:10px 0; font-size:13px; color:var(--muted);">Aún no hay registros mensuales.</div>`}
+        </div>
+      </div>
+    `;
+  }
+
   function render() {
     applyTheme();
     const titles = {
@@ -894,7 +1123,8 @@
       transactions: "Movimientos",
       budgets: "Presupuestos",
       goals: selectedGoalId ? "Detalle de meta" : "Metas de ahorro",
-      recurring: "Fijos y suscripciones"
+      recurring: "Fijos y suscripciones",
+      patrimonio: selectedAssetId ? "Detalle de activo" : "Patrimonio"
     };
     document.getElementById("nav-title").textContent = titles[currentTab];
 
@@ -908,6 +1138,7 @@
     else if (currentTab === "budgets") content.innerHTML = renderBudgets();
     else if (currentTab === "goals") content.innerHTML = renderGoals();
     else if (currentTab === "recurring") content.innerHTML = renderRecurring();
+    else if (currentTab === "patrimonio") content.innerHTML = renderPatrimonio();
 
     bindContentEvents();
   }
@@ -1334,6 +1565,15 @@
       saveState(); render(); showToast(`"${r.title}" registrado hoy`);
     }));
 
+    root.querySelectorAll("[data-open-asset]").forEach((el) => (el.onclick = () => { selectedAssetId = el.dataset.openAsset; render(); }));
+    root.querySelectorAll("[data-close-asset]").forEach((el) => (el.onclick = () => { selectedAssetId = null; render(); }));
+    root.querySelectorAll("[data-update-asset]").forEach((el) => (el.onclick = () => openAssetUpdateModal(el.dataset.updateAsset)));
+    root.querySelectorAll("[data-edit-asset]").forEach((el) => (el.onclick = () => openAssetModal(el.dataset.editAsset)));
+    root.querySelectorAll("[data-delete-asset]").forEach((el) => (el.onclick = () => {
+      state.assets = (state.assets || []).filter((a) => a.id !== el.dataset.deleteAsset);
+      selectedAssetId = null; saveState(); render(); showToast("Activo eliminado");
+    }));
+
     const searchEl = document.getElementById("tx-search");
     if (searchEl) searchEl.oninput = (e) => {
       txSearch = e.target.value;
@@ -1346,10 +1586,113 @@
     if (catSel) catSel.onchange = (e) => { txCatFilter = e.target.value; render(); };
   }
 
+  function openAssetUpdateModal(assetId) {
+    const a = (state.assets || []).find((x) => x.id === assetId);
+    if (!a) return;
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const html = `
+      <div style="font-size:13px; color:var(--muted);">${escapeHtml(a.emoji)} ${escapeHtml(a.name)} · Actual: <strong class="tabular">${fmt(a.currentValue)}</strong></div>
+      <div>
+        <label style="display:block; font-size:12px; color:var(--muted); margin-bottom:4px;">Nuevo valor (${state.currency})</label>
+        <input id="au-value" class="input tabular" type="text" inputmode="decimal" value="${String(a.currentValue).replace(".", ",")}" placeholder="0,00" style="font-size:24px; font-weight:800;" />
+      </div>
+      <div>
+        <label style="display:block; font-size:12px; color:var(--muted); margin-bottom:4px;">Fecha de valoración</label>
+        <input id="au-date" class="input" type="date" value="${todayStr}" />
+      </div>
+      <input id="au-note" class="input" type="text" placeholder="Nota opcional (ej. Cierre diciembre)" />
+    `;
+    openModal("Actualizar valor", html, () => {
+      const val = parseAmt(document.getElementById("au-value").value);
+      if (!Number.isFinite(val) || val < 0) { showToast("Introduce un valor válido"); return; }
+      const dateVal = document.getElementById("au-date").value || todayStr;
+      const monthKey = dateVal.slice(0, 7);
+      const iso = new Date(dateVal + "T12:00:00").toISOString();
+      const note = document.getElementById("au-note").value.trim();
+
+      a.history = Array.isArray(a.history) ? a.history : [];
+      const existingSnap = a.history.find((h) => String(h.date || "").slice(0, 7) === monthKey);
+      if (existingSnap) {
+        existingSnap.value = val;
+        existingSnap.date = iso;
+        existingSnap.note = note || existingSnap.note;
+      } else {
+        a.history.push({ id: uid("ah"), date: iso, value: val, note });
+      }
+      a.history.sort((x, y) => String(x.date).localeCompare(String(y.date)));
+      const latest = a.history[a.history.length - 1];
+      a.currentValue = latest ? latest.value : val;
+
+      saveState(); closeModal(); render(); showToast("Valor mensual actualizado");
+    }, "Guardar");
+  }
+
+  function openAssetModal(existingId = null) {
+    const existing = existingId ? (state.assets || []).find((x) => x.id === existingId) : null;
+    const html = `
+      <select id="a-type" class="select">
+        <option value="pension" ${!existing || existing.type === "pension" ? "selected" : ""}>Plan de pensiones</option>
+        <option value="etf" ${existing && existing.type === "etf" ? "selected" : ""}>ETF / Inversión</option>
+        <option value="other" ${existing && existing.type === "other" ? "selected" : ""}>Otro activo</option>
+      </select>
+      <input id="a-name" class="input" type="text" value="${existing ? escapeHtml(existing.name) : ""}" placeholder="Nombre (ej. Plan pensiones, MSCI World)" />
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+        <div>
+          <label style="display:block; font-size:12px; color:var(--muted); margin-bottom:4px;">Valor actual</label>
+          <input id="a-current" class="input tabular" type="text" inputmode="decimal" value="${existing ? String(existing.currentValue).replace(".", ",") : ""}" placeholder="0,00" />
+        </div>
+        <div>
+          <label style="display:block; font-size:12px; color:var(--muted); margin-bottom:4px;">Capital inicial</label>
+          <input id="a-initial" class="input tabular" type="text" inputmode="decimal" value="${existing ? String(existing.initialValue).replace(".", ",") : ""}" placeholder="0,00" />
+        </div>
+      </div>
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+        <div>
+          <label style="display:block; font-size:12px; color:var(--muted); margin-bottom:4px;">Emoji</label>
+          <input id="a-emoji" class="input" type="text" value="${existing ? escapeHtml(existing.emoji) : "📈"}" style="text-align:center;" />
+        </div>
+        <div>
+          <label style="display:block; font-size:12px; color:var(--muted); margin-bottom:4px;">Color</label>
+          <input id="a-color" class="input" type="color" value="${existing ? existing.color : "#00A878"}" style="height:44px; padding:4px;" />
+        </div>
+      </div>
+      <input id="a-note" class="input" type="text" value="${existing ? escapeHtml(existing.note || "") : ""}" placeholder="Nota opcional" />
+    `;
+    openModal(existing ? "Editar activo" : "Nuevo activo", html, () => {
+      const name = document.getElementById("a-name").value.trim();
+      const currentValue = parseAmt(document.getElementById("a-current").value);
+      const initialValue = parseAmt(document.getElementById("a-initial").value);
+      if (!name || !Number.isFinite(currentValue) || currentValue < 0) {
+        showToast("Introduce un nombre y un valor válido");
+        return;
+      }
+      const initVal = Number.isFinite(initialValue) && initialValue >= 0 ? initialValue : currentValue;
+      const type = document.getElementById("a-type").value;
+      const emoji = document.getElementById("a-emoji").value.trim() || (type === "pension" ? "🏛️" : "📈");
+      const color = document.getElementById("a-color").value || "#00A878";
+      const note = document.getElementById("a-note").value.trim();
+
+      state.assets = Array.isArray(state.assets) ? state.assets : [];
+      if (existing) {
+        Object.assign(existing, { name, type, currentValue, initialValue: initVal, emoji, color, note });
+        showToast("Activo actualizado");
+      } else {
+        state.assets.push({
+          id: uid("a"),
+          name, type, currentValue, initialValue: initVal, emoji, color, note,
+          history: [{ id: uid("ah"), date: new Date().toISOString(), value: currentValue, note: "Valor inicial" }]
+        });
+        showToast("Activo añadido");
+      }
+      saveState(); closeModal(); render();
+    });
+  }
+
   // Static navigation
   document.querySelectorAll(".tab-btn").forEach((btn) => (btn.onclick = () => {
     currentTab = btn.dataset.tab;
     selectedGoalId = null;
+    selectedAssetId = null;
     render();
   }));
   document.getElementById("nav-settings-btn").onclick = openSettingsModal;
@@ -1357,6 +1700,7 @@
     if (currentTab === "budgets") openBudgetModal();
     else if (currentTab === "goals") openGoalModal();
     else if (currentTab === "recurring") openRecurringModal();
+    else if (currentTab === "patrimonio") openAssetModal();
     else openTxModal();
   };
   document.getElementById("modal-cancel").onclick = closeModal;
