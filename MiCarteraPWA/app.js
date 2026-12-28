@@ -720,20 +720,6 @@
         </button>
       </div>
 
-      <!-- Bento Wide Card: Patrimonio -->
-      <button type="button" data-goto="patrimonio" class="card" style="width:100%; text-align:left; cursor:pointer; display:flex; align-items:center; justify-content:space-between; gap:12px;">
-        <div style="min-width:0;">
-          <div style="display:flex; align-items:center; gap:6px; font-size:13px; font-weight:700; color:var(--muted);">
-            <span>📈</span><span>Patrimonio total</span>
-          </div>
-          <div class="tabular" style="font-size:24px; font-weight:800; margin-top:4px; letter-spacing:-0.02em;">${fmtCompact(netWorth)}</div>
-          <div style="font-size:12px; margin-top:2px; font-weight:600; color:${invGainPct >= 0 ? INCOME_COLOR : EXPENSE_COLOR};">
-            ${totalInvInit > 0 ? `${invGainPct >= 0 ? "+" : ""}${invGainPct.toFixed(1)}% en inversiones` : "Ver cuenta e inversiones ›"}
-          </div>
-        </div>
-        ${sparkSvg}
-      </button>
-
       <!-- Bento Pills: Ingresos (Mint) & Gastos (Coral) -->
       <div class="bento-grid">
         <button type="button" data-goto="transactions" class="bento-pill bento-mint">
@@ -752,22 +738,6 @@
           <span class="bento-arrow" style="background:rgba(244,63,94,0.15); color:${EXPENSE_COLOR};">↓</span>
         </button>
       </div>
-
-      ${window.MiCarteraSalud ? (() => {
-        const sHelpers = { isSameMonth, catById, monthlyFactor, fmt, fmtCompact, parseAmt };
-        const sDerived = window.MiCarteraSalud.deriveInputs(state, selectedMonth, sHelpers);
-        const sRes = window.MiCarteraSalud.calculate(sDerived.inputs);
-        return `
-          <button type="button" data-goto="salud" class="card" style="width:100%; text-align:left; cursor:pointer; display:flex; align-items:center; gap:12px;">
-            <div class="badge" style="background:${sRes.ratingColor}22; color:${sRes.ratingColor}; font-size:14px; font-weight:800; width:44px; height:44px;">${sRes.score}/${sRes.maxScore}</div>
-            <div style="flex:1; min-width:0;">
-              <div style="font-size:14.5px; font-weight:700;">Salud Financiera</div>
-              <div style="font-size:12px; color:${sRes.ratingColor}; font-weight:600;" class="truncate">${sRes.ratingLabel}</div>
-            </div>
-            <span style="font-size:13px; color:var(--muted); font-weight:600;">Ver ›</span>
-          </button>
-        `;
-      })() : ""}
 
       ${alerts.length ? `
         <div class="card">
@@ -805,29 +775,6 @@
         <div class="card-title-row"><h2 class="card-title">Ingresos vs Gastos (6 meses)</h2></div>
         ${renderBarChartSVG()}
       </div>
-
-      ${state.goals.length ? `
-        <div class="card">
-          <div class="card-title-row">
-            <h2 class="card-title">Metas de ahorro</h2>
-            <button data-goto="goals" class="link-btn">Ver todas</button>
-          </div>
-          <div style="display:flex; flex-direction:column; gap:10px;">
-            ${state.goals.slice(0, 3).map((g) => {
-              const pct = g.target > 0 ? Math.min(100, Math.round((g.current / g.target) * 100)) : 0;
-              return `
-                <div>
-                  <div style="display:flex; justify-content:space-between; font-size:13px; margin-bottom:4px;">
-                    <span style="font-weight:600;">${escapeHtml(g.emoji)} ${escapeHtml(g.name)}</span>
-                    <span class="tabular" style="font-weight:700; color:${g.color}">${pct}%</span>
-                  </div>
-                  <div class="progress-track"><div class="progress-fill" style="width:${pct}%; background:${g.color}"></div></div>
-                </div>
-              `;
-            }).join("")}
-          </div>
-        </div>
-      ` : ""}
 
       ${upcoming.length ? `
         <div class="card">
