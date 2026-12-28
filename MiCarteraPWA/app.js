@@ -901,16 +901,22 @@
       </div>
 
       <div class="card">
-        <div class="card-title-row"><h2 class="card-title">Historial de aportaciones</h2></div>
+        <div class="card-title-row">
+          <h2 class="card-title">Historial de aportaciones</h2>
+          ${(g.contributions || []).length ? `<span style="font-size:12px; color:var(--muted);">Toca para editar</span>` : ""}
+        </div>
         <div class="divide-y">
           ${(g.contributions || []).length ? [...g.contributions].sort((a, b) => new Date(b.date) - new Date(a.date)).map((c) => `
-            <div style="display:flex; justify-content:space-between; align-items:center; padding:9px 0;">
-              <div>
-                <div style="font-size:13px; font-weight:600;">${escapeHtml(c.note || (c.amount >= 0 ? "Aportación" : "Retirada"))}</div>
-                <div style="font-size:12px; color:var(--muted);">${new Date(c.date).toLocaleDateString("es-ES", { day: "numeric", month: "short", year: "numeric" })}</div>
+            <button data-edit-contrib="${c.id}" data-goal-id="${g.id}" class="row-btn" style="padding:9px 4px; border-radius:10px; justify-content:space-between;">
+              <div style="text-align:left; min-width:0; flex:1;">
+                <div style="font-size:13px; font-weight:600;" class="truncate">${escapeHtml(c.note || (c.amount >= 0 ? "Aportación" : "Retirada"))}</div>
+                <div style="font-size:12px; color:var(--muted);">${new Date(c.date).toLocaleDateString("es-ES", { day: "numeric", month: "short", year: "numeric" })}${c.transactionId ? " · en Movim." : ""}</div>
               </div>
-              <strong class="tabular" style="font-size:13px; color:${c.amount >= 0 ? INCOME_COLOR : EXPENSE_COLOR}">${fmt(c.amount, true)}</strong>
-            </div>
+              <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
+                <strong class="tabular" style="font-size:13px; color:${c.amount >= 0 ? INCOME_COLOR : EXPENSE_COLOR}">${fmt(c.amount, true)}</strong>
+                <span style="color:var(--muted); font-size:14px;">›</span>
+              </div>
+            </button>
           `).join("") : `<div style="padding:10px 0; font-size:13px; color:var(--muted);">Aún no hay aportaciones registradas.</div>`}
         </div>
       </div>
@@ -1873,6 +1879,7 @@
     root.querySelectorAll("[data-open-goal]").forEach((el) => (el.onclick = () => { selectedGoalId = el.dataset.openGoal; render(); }));
     root.querySelectorAll("[data-close-goal]").forEach((el) => (el.onclick = () => { selectedGoalId = null; render(); }));
     root.querySelectorAll("[data-goal-fund]").forEach((el) => (el.onclick = () => openGoalFundModal(el.dataset.goalId, el.dataset.goalFund)));
+    root.querySelectorAll("[data-edit-contrib]").forEach((el) => (el.onclick = () => openEditContributionModal(el.dataset.goalId, el.dataset.editContrib)));
     root.querySelectorAll("[data-edit-goal]").forEach((el) => (el.onclick = () => openGoalModal(el.dataset.editGoal)));
     root.querySelectorAll("[data-delete-goal]").forEach((el) => (el.onclick = () => {
       state.goals = state.goals.filter((g) => g.id !== el.dataset.deleteGoal);
