@@ -576,9 +576,23 @@
     });
   }
 
+  function sortTransactionsDesc(list) {
+    const orderMap = new Map();
+    (state.transactions || []).forEach((tx, idx) => orderMap.set(tx.id, idx));
+    return list.slice().sort((a, b) => {
+      const dateDiff = new Date(b.date).getTime() - new Date(a.date).getTime();
+      if (dateDiff !== 0) return dateDiff;
+      const ca = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+      const cb = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+      if (cb !== ca) return cb - ca;
+      return (orderMap.get(b.id) ?? -1) - (orderMap.get(a.id) ?? -1);
+    });
+  }
+
   function renderDashboard() {
-    const monthTxs = state.transactions.filter((t) => isSameMonth(t.date, selectedMonth))
-      .sort((a, b) => new Date(b.date) - new Date(a.date));
+    const monthTxs = sortTransactionsDesc(
+      state.transactions.filter((t) => isSameMonth(t.date, selectedMonth))
+    );
     const inc = monthTxs.filter((t) => t.type === "income").reduce((a, b) => a + b.amount, 0);
     const exp = monthTxs.filter((t) => t.type === "expense").reduce((a, b) => a + b.amount, 0);
     const net = inc - exp;
@@ -816,7 +830,7 @@
 
   function renderTransactions() {
     const monthTxs = state.transactions.filter((t) => isSameMonth(t.date, selectedMonth));
-    const filtered = monthTxs.filter((t) => {
+    const filtered = sortTransactionsDesc(monthTxs.filter((t) => {
       if (txTypeFilter !== "all" && t.type !== txTypeFilter) return false;
       if (txCatFilter !== "all" && t.categoryId !== txCatFilter) return false;
       if (txSearch.trim()) {
@@ -825,7 +839,7 @@
         if (!t.title.toLowerCase().includes(q) && !catName.includes(q) && !(t.note || "").toLowerCase().includes(q)) return false;
       }
       return true;
-    }).sort((a, b) => new Date(b.date) - new Date(a.date));
+    }));
 
     const inc = filtered.filter((t) => t.type === "income").reduce((a, b) => a + b.amount, 0);
     const exp = filtered.filter((t) => t.type === "expense").reduce((a, b) => a + b.amount, 0);
@@ -1504,7 +1518,7 @@
         Object.assign(existing, { title, amount: amt, type: txType, date: iso, categoryId: selCat, note });
         showToast("Movimiento actualizado");
       } else {
-        state.transactions.push({ id: uid("tx"), title, amount: amt, type: txType, date: iso, categoryId: selCat, note });
+        state.transactions.push({ id: uid("tx"), title, amount: amt, type: txType, date: iso, categoryId: selCat, note, createdAt: new Date().toISOString() });
         showToast("Movimiento añadido");
       }
       saveState(); closeModal(); render();
