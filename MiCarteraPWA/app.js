@@ -30,7 +30,8 @@
     { id: "c-salary", name: "Nómina", emoji: "💼", color: "#00B894", kind: "income" },
     { id: "c-free", name: "Freelance", emoji: "💻", color: "#34C759", kind: "income" },
     { id: "c-inv", name: "Inversiones", emoji: "📈", color: "#0A84FF", kind: "income" },
-    { id: "c-other-i", name: "Otros ingresos", emoji: "➕", color: "#30B0C7", kind: "income" }
+    { id: "c-other-i", name: "Otros ingresos", emoji: "➕", color: "#30B0C7", kind: "income" },
+    { id: "c-goals", name: "Metas", emoji: "🎯", color: "#0F766E", kind: "both" }
   ];
 
   function uid(prefix = "id") {
@@ -241,8 +242,46 @@
     }
   }
 
+  let cloudUser = null;
+  let cloudSyncTimer = null;
+  let cloudApplyingRemote = false;
+
+  function normalizeState(obj) {
+    if (!obj || typeof obj !== "object") return buildSeedState();
+    const s = obj;
+    if (!s.currency) s.currency = "EUR";
+    if (!s.theme) s.theme = "auto";
+    if (!Number.isInteger(s.monthStartDay) || s.monthStartDay < 1 || s.monthStartDay > 28) s.monthStartDay = 1;
+    if (!Array.isArray(s.categories) || !s.categories.length) {
+      s.categories = JSON.parse(JSON.stringify(DEFAULT_CATEGORIES));
+    } else if (!s.categories.some((c) => c.id === "c-goals")) {
+      s.categories.push({ id: "c-goals", name: "Metas", emoji: "🎯", color: "#0F766E", kind: "both" });
+    }
+    if (!Array.isArray(s.transactions)) s.transactions = [];
+    if (!Array.isArray(s.budgets)) s.budgets = [];
+    if (!Array.isArray(s.goals)) s.goals = [];
+    if (!Array.isArray(s.recurring)) s.recurring = [];
+    if (!Array.isArray(s.assets)) s.assets = buildDefaultAssets();
+    if (!s.savingsAccount || typeof s.savingsAccount !== "object") {
+      s.savingsAccount = { name: "Cuenta de ahorro", initialBalance: 0 };
+    }
+    return s;
+  }
+
+  function scheduleCloudSave() {
+    if (!cloudUser || !window.MiCarteraCloud || !window.MiCarteraCloud.isReady()) return;
+    if (cloudApplyingRemote) return;
+    clearTimeout(cloudSyncTimer);
+    cloudSyncTimer = setTimeout(() => {
+      window.MiCarteraCloud.saveState(cloudUser.uid, state).catch((err) => {
+        console.warn("Cloud save failed:", err);
+      });
+    }, 450);
+  }
+
   function saveState() {
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
+    scheduleCloudSave();
   }
 
   function fmt(amount, showSign = false) {
@@ -1405,21 +1444,59 @@
     const g = state.goals.find((x) => x.id === goalId);
     if (!g) return;
     const isWithdraw = mode === "withdraw";
+    const todayStr = new Date().toISOString().slice(0, 10);
     const html = `
       <div style="font-size:13px; color:var(--muted);">${escapeHtml(g.emoji)} ${escapeHtml(g.name)} · Actual: <strong class="tabular">${fmt(g.current)}</strong></div>
       <input id="gf-amount" class="input tabular" type="text" inputmode="decimal" placeholder="0,00" style="font-size:24px; font-weight:800;" />
+      <input id="gf-date" class="input" type="date" value="${todayStr}" />
       <input id="gf-note" class="input" type="text" placeholder="Nota opcional" />
+      <label style="display:flex; align-items:flex-start; gap:10px; font-size:13px; padding:10px 12px; border-radius:12px; background:var(--card-alt); border:1px solid var(--border); cursor:pointer;">
+        <input id="gf-record-tx" type="checkbox" checked style="margin-top:2px; width:17px; height:17px; accent-color:${ACCENT_COLOR}; flex-shrink:0;" />
+        <span>
+          <strong style="display:block;">Reflejar en Movimientos del mes</strong>
+          <span style="font-size:12px; color:var(--muted);">${isWithdraw ? "Devolverá este importe al balance del mes en la categoría Metas." : "Se restará del balance del mes actual en la categoría Metas."}</span>
+        </span>
+      </label>
     `;
     openModal(isWithdraw ? "Retirar fondos" : "Aportar fondos", html, () => {
       const val = parseAmt(document.getElementById("gf-amount").value);
       if (!Number.isFinite(val) || val <= 0) { showToast("Introduce un importe válido"); return; }
       const signed = isWithdraw ? -Math.min(val, g.current) : val;
       if (!signed) return;
+
+      const dateVal = document.getElementById("gf-date").value || todayStr;
+      const iso = new Date(dateVal + "T12:00:00").toISOString();
+      const note = document.getElementById("gf-note").value.trim();
+      const recordTx = document.getElementById("gf-record-tx").checked;
+
+      // Ensure c-goals category exists for existing localStorage states
+      if (!state.categories.some((c) => c.id === "c-goals")) {
+        state.categories.push({ id: "c-goals", name: "Metas", emoji: "🎯", color: "#0F766E", kind: "both" });
+      }
+
       g.current = Math.max(0, g.current + signed);
       g.contributions = g.contributions || [];
-      g.contributions.push({ id: uid("gc"), amount: signed, date: new Date().toISOString(), note: document.getElementById("gf-note").value.trim() });
+      g.contributions.push({ id: uid("gc"), amount: signed, date: iso, note });
+
+      if (recordTx) {
+        const absAmount = Math.abs(signed);
+        state.transactions.push({
+          id: uid("tx"),
+          title: isWithdraw ? `Retirada meta: ${g.name}` : `Meta: ${g.name}`,
+          amount: absAmount,
+          type: isWithdraw ? "income" : "expense",
+          date: iso,
+          categoryId: "c-goals",
+          note: note || (isWithdraw ? "Traspaso desde meta de ahorro" : "Aportación a meta de ahorro")
+        });
+      }
+
       saveState(); closeModal(); render();
-      showToast(isWithdraw ? "Retirada registrada" : "¡Aportación añadida!");
+      showToast(
+        recordTx
+          ? (isWithdraw ? "Retirada reflejada en Movimientos" : "Aportación descontada del mes")
+          : (isWithdraw ? "Retirada registrada" : "¡Aportación añadida!")
+      );
     }, "Confirmar");
   }
 
