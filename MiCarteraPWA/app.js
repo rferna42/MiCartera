@@ -471,11 +471,32 @@
     `;
   }
 
+  const EDIT_ICON_SVG = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>`;
+  const TRASH_ICON_SVG = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>`;
+
+  function swipeWrapHtml(contentHtml, editAttrs, deleteAttrs, isCard = false) {
+    return `
+      <div class="swipe-wrap${isCard ? " card-wrap" : ""}">
+        <div class="swipe-actions">
+          <button type="button" class="swipe-action swipe-edit" ${editAttrs} aria-label="Editar">
+            ${EDIT_ICON_SVG}<span>Editar</span>
+          </button>
+          <button type="button" class="swipe-action swipe-delete" ${deleteAttrs} aria-label="Eliminar">
+            ${TRASH_ICON_SVG}<span>Eliminar</span>
+          </button>
+        </div>
+        <div class="swipe-content">
+          ${contentHtml}
+        </div>
+      </div>
+    `;
+  }
+
   function txRowHtml(t) {
     const cat = catById(t.categoryId);
     const signed = t.type === "income" ? t.amount : -t.amount;
     const dateStr = new Date(t.date).toLocaleDateString("es-ES", { day: "numeric", month: "short" });
-    return `
+    const inner = `
       <button data-edit-tx="${t.id}" class="row-btn">
         ${categoryBadge(cat)}
         <div style="flex:1; min-width:0;">
@@ -485,6 +506,7 @@
         <div style="font-size:14px; font-weight:700; color:${t.type === "income" ? INCOME_COLOR : "var(--text)"}; flex-shrink:0;" class="tabular">${fmt(signed, true)}</div>
       </button>
     `;
+    return swipeWrapHtml(inner, `data-edit-tx="${t.id}"`, `data-delete-tx="${t.id}"`, false);
   }
 
   function renderDashboard() {
@@ -759,8 +781,8 @@
         </div>
       ` : ""}
 
-      ${enriched.length ? enriched.map((x) => `
-        <button data-edit-budget="${x.b.id}" class="card" style="text-align:left; cursor:pointer; display:flex; flex-direction:column; gap:10px;">
+      ${enriched.length ? enriched.map((x) => swipeWrapHtml(`
+        <button data-edit-budget="${x.b.id}" class="card" style="width:100%; text-align:left; cursor:pointer; display:flex; flex-direction:column; gap:10px;">
           <div style="display:flex; align-items:center; gap:12px; width:100%;">
             ${categoryBadge(x.cat)}
             <div style="flex:1; min-width:0;">
@@ -783,7 +805,7 @@
             <strong class="tabular" style="color:${x.color}">${Math.round(x.ratio * 100)}%</strong>
           </div>
         </button>
-      `).join("") : `
+      `, `data-edit-budget="${x.b.id}"`, `data-delete-budget="${x.b.id}"`, true)).join("") : `
         <div class="card" style="text-align:center; padding:32px 16px;">
           <div style="font-size:32px;">🎚️</div>
           <div style="font-weight:700; margin-top:6px;">Sin presupuestos</div>
@@ -827,8 +849,8 @@
         const gp = g.target > 0 ? Math.min(100, Math.round((g.current / g.target) * 100)) : 0;
         const done = g.current >= g.target && g.target > 0;
         const days = g.deadline ? daysFromToday(g.deadline) : null;
-        return `
-          <button data-open-goal="${g.id}" class="card" style="text-align:left; cursor:pointer; display:flex; flex-direction:column; gap:10px;">
+        return swipeWrapHtml(`
+          <button data-open-goal="${g.id}" class="card" style="width:100%; text-align:left; cursor:pointer; display:flex; flex-direction:column; gap:10px;">
             <div style="display:flex; align-items:center; gap:12px; width:100%;">
               <div class="badge" style="background:${g.color}26;">${escapeHtml(g.emoji)}</div>
               <div style="flex:1; min-width:0;">
@@ -843,7 +865,7 @@
               <strong class="tabular" style="color:${g.color}">${gp}%</strong>
             </div>
           </button>
-        `;
+        `, `data-edit-goal="${g.id}"`, `data-delete-goal="${g.id}"`, true);
       }).join("") : `
         <div class="card" style="text-align:center; padding:32px 16px;">
           <div style="font-size:32px;">🎯</div>
@@ -906,8 +928,8 @@
           ${(g.contributions || []).length ? `<span style="font-size:12px; color:var(--muted);">Toca para editar</span>` : ""}
         </div>
         <div class="divide-y">
-          ${(g.contributions || []).length ? [...g.contributions].sort((a, b) => new Date(b.date) - new Date(a.date)).map((c) => `
-            <button data-edit-contrib="${c.id}" data-goal-id="${g.id}" class="row-btn" style="padding:9px 4px; border-radius:10px; justify-content:space-between;">
+          ${(g.contributions || []).length ? [...g.contributions].sort((a, b) => new Date(b.date) - new Date(a.date)).map((c) => swipeWrapHtml(`
+            <button data-edit-contrib="${c.id}" data-goal-id="${g.id}" class="row-btn" style="padding:9px 4px; justify-content:space-between;">
               <div style="text-align:left; min-width:0; flex:1;">
                 <div style="font-size:13px; font-weight:600;" class="truncate">${escapeHtml(c.note || (c.amount >= 0 ? "Aportación" : "Retirada"))}</div>
                 <div style="font-size:12px; color:var(--muted);">${new Date(c.date).toLocaleDateString("es-ES", { day: "numeric", month: "short", year: "numeric" })}${c.transactionId ? " · en Movim." : ""}</div>
@@ -917,7 +939,7 @@
                 <span style="color:var(--muted); font-size:14px;">›</span>
               </div>
             </button>
-          `).join("") : `<div style="padding:10px 0; font-size:13px; color:var(--muted);">Aún no hay aportaciones registradas.</div>`}
+          `, `data-edit-contrib="${c.id}" data-goal-id="${g.id}"`, `data-delete-contrib="${c.id}" data-goal-id="${g.id}"`, false)).join("") : `<div style="padding:10px 0; font-size:13px; color:var(--muted);">Aún no hay aportaciones registradas.</div>`}
         </div>
       </div>
     `;
@@ -936,7 +958,7 @@
       const cat = catById(r.categoryId);
       const days = daysFromToday(r.nextDue);
       const due = days === 0 ? "Hoy" : days === 1 ? "Mañana" : days > 0 ? `En ${days} días` : "Pendiente";
-      return `
+      return swipeWrapHtml(`
         <div class="card" style="padding:12px 14px; display:flex; align-items:center; gap:10px; opacity:${r.active ? 1 : 0.6};">
           ${categoryBadge(cat)}
           <button data-edit-rec="${r.id}" style="flex:1; min-width:0; border:0; background:transparent; color:inherit; text-align:left; cursor:pointer; padding:0;">
@@ -951,7 +973,7 @@
             <button data-record-rec="${r.id}" class="link-btn" style="font-size:12px;">Registrar</button>
           </div>
         </div>
-      `;
+      `, `data-edit-rec="${r.id}"`, `data-delete-rec="${r.id}"`, true);
     }
 
     return `
@@ -1054,8 +1076,8 @@
 
     const savingsAcc = state.savingsAccount || { name: "Cuenta de ahorro", initialBalance: 0 };
     const savingsInitial = Number(savingsAcc.initialBalance) || 0;
-    const goalsSaved = (state.goals || []).reduce((s, g) => s + (Number(g.current) || 0), 0);
-    const savingsTotal = savingsInitial + goalsSaved;
+    const netCashflow = (state.transactions || []).reduce((s, t) => s + (t.type === "income" ? Number(t.amount) : -Number(t.amount)), 0);
+    const savingsTotal = savingsInitial + netCashflow;
 
     const grandTotal = totalInvested + savingsTotal;
 
@@ -1090,26 +1112,26 @@
         </div>
       </div>
 
-      <!-- Cuenta de ahorro vinculada a Metas -->
+      <!-- Cuenta de ahorro / banco vinculada al balance de movimientos -->
       <div class="card" style="display:flex; flex-direction:column; gap:10px;">
         <div style="display:flex; align-items:center; gap:12px;">
           <div class="badge" style="background:#0A84FF26;">🏦</div>
           <div style="flex:1; min-width:0;">
             <div style="font-size:15px; font-weight:700;" class="truncate">${escapeHtml(savingsAcc.name || "Cuenta de ahorro")}</div>
-            <div style="font-size:12px; color:var(--muted);">Saldo inicial + ahorro en Metas</div>
+            <div style="font-size:12px; color:var(--muted);">Saldo en banco ± balance movimientos</div>
           </div>
           <div style="text-align:right; flex-shrink:0;">
             <div class="tabular" style="font-size:16px; font-weight:800;">${fmt(savingsTotal)}</div>
-            <div class="tabular" style="font-size:12px; font-weight:700; color:${INCOME_COLOR}">+${fmtCompact(goalsSaved)} metas</div>
+            <div class="tabular" style="font-size:12px; font-weight:700; color:${netCashflow >= 0 ? INCOME_COLOR : EXPENSE_COLOR}">${fmt(netCashflow, true)} bal.</div>
           </div>
         </div>
         <div style="display:flex; justify-content:space-between; font-size:12px; color:var(--muted); padding-top:6px; border-top:1px solid var(--border);">
-          <span>Capital inicial: <strong class="tabular" style="color:var(--text);">${fmt(savingsInitial)}</strong></span>
-          <span>Ahorrado en metas: <strong class="tabular" style="color:${INCOME_COLOR};">${fmt(goalsSaved)}</strong></span>
+          <span>Ahorros en banco: <strong class="tabular" style="color:var(--text);">${fmt(savingsInitial)}</strong></span>
+          <span>Balance mov.: <strong class="tabular" style="color:${netCashflow >= 0 ? INCOME_COLOR : EXPENSE_COLOR};">${fmt(netCashflow, true)}</strong></span>
         </div>
         <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
           <button data-edit-savings="1" class="btn btn-primary" style="padding:8px 10px; font-size:12px;">Configurar saldo</button>
-          <button data-goto="goals" class="btn btn-outline" style="padding:8px 10px; font-size:12px;">Ir a Metas</button>
+          <button data-goto="transactions" class="btn btn-outline" style="padding:8px 10px; font-size:12px;">Ver movimientos</button>
         </div>
       </div>
 
@@ -1128,7 +1150,7 @@
         const pct = a.initialValue > 0 ? (diff / a.initialValue) * 100 : 0;
         const lastHist = (a.history || []).slice().sort((x, y) => String(y.date).localeCompare(String(x.date)))[0];
         const lastDateStr = lastHist ? new Date(lastHist.date).toLocaleDateString("es-ES", { month: "short", year: "numeric" }) : "Sin actualizar";
-        return `
+        return swipeWrapHtml(`
           <div class="card" style="display:flex; flex-direction:column; gap:10px;">
             <button data-open-asset="${a.id}" style="border:0; background:transparent; color:inherit; display:flex; align-items:center; gap:12px; width:100%; text-align:left; cursor:pointer; padding:0;">
               <div class="badge" style="background:${a.color}26;">${escapeHtml(a.emoji)}</div>
@@ -1146,7 +1168,7 @@
               <button data-open-asset="${a.id}" class="btn btn-outline" style="padding:8px 10px; font-size:12px;">Ver histórico</button>
             </div>
           </div>
-        `;
+        `, `data-edit-asset="${a.id}"`, `data-delete-asset="${a.id}"`, true);
       }).join("") : `
         <div class="card" style="text-align:center; padding:32px 16px;">
           <div style="font-size:32px;">📈</div>
@@ -1973,17 +1995,42 @@
       render();
     }));
     root.querySelectorAll("[data-edit-tx]").forEach((el) => (el.onclick = () => openTxModal(el.dataset.editTx)));
+    root.querySelectorAll("[data-delete-tx]").forEach((el) => (el.onclick = () => {
+      state.transactions = state.transactions.filter((t) => t.id !== el.dataset.deleteTx);
+      saveState(); render(); showToast("Movimiento eliminado");
+    }));
     root.querySelectorAll("[data-edit-budget]").forEach((el) => (el.onclick = () => openBudgetModal(el.dataset.editBudget)));
+    root.querySelectorAll("[data-delete-budget]").forEach((el) => (el.onclick = () => {
+      state.budgets = state.budgets.filter((b) => b.id !== el.dataset.deleteBudget);
+      saveState(); render(); showToast("Presupuesto eliminado");
+    }));
     root.querySelectorAll("[data-open-goal]").forEach((el) => (el.onclick = () => { selectedGoalId = el.dataset.openGoal; render(); }));
     root.querySelectorAll("[data-close-goal]").forEach((el) => (el.onclick = () => { selectedGoalId = null; render(); }));
     root.querySelectorAll("[data-goal-fund]").forEach((el) => (el.onclick = () => openGoalFundModal(el.dataset.goalId, el.dataset.goalFund)));
     root.querySelectorAll("[data-edit-contrib]").forEach((el) => (el.onclick = () => openEditContributionModal(el.dataset.goalId, el.dataset.editContrib)));
+    root.querySelectorAll("[data-delete-contrib]").forEach((el) => (el.onclick = () => {
+      const g = state.goals.find((x) => x.id === el.dataset.goalId);
+      if (!g) return;
+      const c = (g.contributions || []).find((x) => x.id === el.dataset.deleteContrib);
+      if (!c) return;
+      const oldSigned = Number(c.amount) || 0;
+      g.current = Math.max(0, (Number(g.current) || 0) - oldSigned);
+      g.contributions = (g.contributions || []).filter((x) => x.id !== c.id);
+      if (c.transactionId) {
+        state.transactions = state.transactions.filter((t) => t.id !== c.transactionId);
+      }
+      saveState(); render(); showToast("Aportación eliminada");
+    }));
     root.querySelectorAll("[data-edit-goal]").forEach((el) => (el.onclick = () => openGoalModal(el.dataset.editGoal)));
     root.querySelectorAll("[data-delete-goal]").forEach((el) => (el.onclick = () => {
       state.goals = state.goals.filter((g) => g.id !== el.dataset.deleteGoal);
       selectedGoalId = null; saveState(); render(); showToast("Meta eliminada");
     }));
     root.querySelectorAll("[data-edit-rec]").forEach((el) => (el.onclick = () => openRecurringModal(el.dataset.editRec)));
+    root.querySelectorAll("[data-delete-rec]").forEach((el) => (el.onclick = () => {
+      state.recurring = state.recurring.filter((r) => r.id !== el.dataset.deleteRec);
+      saveState(); render(); showToast("Recurrente eliminado");
+    }));
     root.querySelectorAll("[data-record-rec]").forEach((el) => (el.onclick = () => {
       const r = state.recurring.find((x) => x.id === el.dataset.recordRec);
       if (!r) return;
@@ -2018,6 +2065,135 @@
     root.querySelectorAll("[data-tx-type]").forEach((btn) => (btn.onclick = () => { txTypeFilter = btn.dataset.txType; render(); }));
     const catSel = document.getElementById("tx-cat-filter");
     if (catSel) catSel.onchange = (e) => { txCatFilter = e.target.value; render(); };
+
+    initSwipeHandlers(root);
+  }
+
+  function closeAllSwipes(root, except = null) {
+    root.querySelectorAll(".swipe-wrap.is-open").forEach((w) => {
+      if (w !== except) {
+        w.classList.remove("is-open");
+        const c = w.querySelector(".swipe-content");
+        if (c) c.style.transform = "";
+      }
+    });
+  }
+
+  function initSwipeHandlers(root) {
+    const MAX_OPEN = 136;
+    const THRESHOLD = 48;
+
+    root.querySelectorAll(".swipe-wrap").forEach((wrap) => {
+      const content = wrap.querySelector(".swipe-content");
+      if (!content) return;
+
+      let startX = 0;
+      let startY = 0;
+      let baseOffset = 0;
+      let currentX = 0;
+      let dragging = false;
+      let lockedHorizontal = false;
+      let lockedVertical = false;
+      let moved = false;
+
+      function onStart(clientX, clientY) {
+        startX = clientX;
+        startY = clientY;
+        baseOffset = wrap.classList.contains("is-open") ? -MAX_OPEN : 0;
+        currentX = baseOffset;
+        dragging = true;
+        lockedHorizontal = false;
+        lockedVertical = false;
+        moved = false;
+      }
+
+      function onMove(clientX, clientY, e) {
+        if (!dragging) return;
+        const dx = clientX - startX;
+        const dy = clientY - startY;
+
+        if (!lockedHorizontal && !lockedVertical) {
+          if (Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(dy) + 2) {
+            lockedHorizontal = true;
+            closeAllSwipes(root, wrap);
+            content.classList.add("dragging");
+          } else if (Math.abs(dy) > 8) {
+            lockedVertical = true;
+            return;
+          } else {
+            return;
+          }
+        }
+
+        if (lockedVertical) return;
+        if (e && e.cancelable) e.preventDefault();
+        moved = true;
+        let next = baseOffset + dx;
+        if (next > 0) next = next * 0.2;
+        if (next < -MAX_OPEN) next = -MAX_OPEN + (next + MAX_OPEN) * 0.25;
+        currentX = next;
+        content.style.transform = `translate3d(${next}px, 0, 0)`;
+      }
+
+      function onEnd() {
+        if (!dragging) return;
+        dragging = false;
+        content.classList.remove("dragging");
+        if (!lockedHorizontal) return;
+
+        content.style.transform = "";
+        if (currentX < -THRESHOLD) {
+          wrap.classList.add("is-open");
+        } else {
+          wrap.classList.remove("is-open");
+        }
+
+        if (moved) {
+          wrap.dataset.wasSwiping = "1";
+          setTimeout(() => { delete wrap.dataset.wasSwiping; }, 120);
+        }
+      }
+
+      content.addEventListener("click", (e) => {
+        if (wrap.dataset.wasSwiping) {
+          e.preventDefault();
+          e.stopPropagation();
+          return;
+        }
+        if (wrap.classList.contains("is-open")) {
+          e.preventDefault();
+          e.stopPropagation();
+          wrap.classList.remove("is-open");
+          content.style.transform = "";
+        }
+      }, true);
+
+      // Touch (iPhone / Android)
+      content.addEventListener("touchstart", (e) => {
+        if (e.touches.length !== 1) return;
+        onStart(e.touches[0].clientX, e.touches[0].clientY);
+      }, { passive: true });
+      content.addEventListener("touchmove", (e) => {
+        if (e.touches.length !== 1) return;
+        onMove(e.touches[0].clientX, e.touches[0].clientY, e);
+      }, { passive: false });
+      content.addEventListener("touchend", onEnd);
+      content.addEventListener("touchcancel", onEnd);
+
+      // Mouse drag (Desktop)
+      content.addEventListener("mousedown", (e) => {
+        if (e.button !== 0) return;
+        onStart(e.clientX, e.clientY);
+        const moveFn = (ev) => onMove(ev.clientX, ev.clientY, ev);
+        const upFn = () => {
+          onEnd();
+          window.removeEventListener("mousemove", moveFn);
+          window.removeEventListener("mouseup", upFn);
+        };
+        window.addEventListener("mousemove", moveFn);
+        window.addEventListener("mouseup", upFn);
+      });
+    });
   }
 
   function openSavingsAccountModal() {

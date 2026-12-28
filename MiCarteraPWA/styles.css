@@ -449,3 +449,85 @@ html, body {
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
   white-space: nowrap;
 }
+
+/* iOS-style Swipe / Drag to Reveal Actions */
+.swipe-wrap {
+  position: relative;
+  overflow: hidden;
+  border-radius: 12px;
+  touch-action: pan-y;
+}
+
+.swipe-wrap.card-wrap {
+  border-radius: 20px;
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow);
+  background: var(--card);
+}
+
+.swipe-actions {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 136px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  z-index: 1;
+}
+
+.swipe-action {
+  border: 0;
+  color: #ffffff;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 0 4px;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.swipe-action:active {
+  filter: brightness(0.92);
+}
+
+.swipe-edit {
+  background: #0a84ff;
+}
+
+.swipe-delete {
+  background: #e5484d;
+}
+
+.swipe-content {
+  position: relative;
+  z-index: 2;
+  background: var(--card);
+  transform: translate3d(0, 0, 0);
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+.swipe-content.dragging {
+  transition: none !important;
+}
+
+.swipe-wrap.card-wrap > .swipe-content > .card {
+  border: 0;
+  box-shadow: none;
+  border-radius: 20px;
+}
+
+.swipe-wrap > .swipe-content > .row-btn {
+  border-radius: 0;
+}
+
+.swipe-wrap.is-open .swipe-content {
+  transform: translate3d(-136px, 0, 0);
+}
+
