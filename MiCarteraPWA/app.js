@@ -535,37 +535,152 @@
     const upcoming = state.recurring.filter((r) => r.active && r.type === "expense")
       .sort((a, b) => new Date(a.nextDue) - new Date(b.nextDue)).slice(0, 3);
 
+    // Bento tiles data
+    const goalsTotalTarget = (state.goals || []).reduce((a, g) => a + (Number(g.target) || 0), 0);
+    const goalsTotalSaved = (state.goals || []).reduce((a, g) => a + (Number(g.current) || 0), 0);
+    const goalsPct = goalsTotalTarget > 0 ? Math.min(100, Math.round((goalsTotalSaved / goalsTotalTarget) * 100)) : 0;
+    const gRadius = 18;
+    const gCirc = 2 * Math.PI * gRadius;
+
+    const totalBudgetLimit = (state.budgets || []).reduce((a, b) => a + (Number(b.limit) || 0), 0);
+    const totalBudgetSpent = (state.budgets || []).reduce((a, b) => {
+      const s = monthTxs.filter((t) => t.type === "expense" && t.categoryId === b.categoryId).reduce((acc, x) => acc + x.amount, 0);
+      return a + s;
+    }, 0);
+    const budgetPct = totalBudgetLimit > 0 ? Math.min(100, Math.round((totalBudgetSpent / totalBudgetLimit) * 100)) : 0;
+
+    // Patrimonio summary & mini sparkline
+    const assets = state.assets || [];
+    const totalInvested = assets.reduce((s, a) => s + (Number(a.currentValue) || 0), 0);
+    const totalInvInit = assets.reduce((s, a) => s + (Number(a.initialValue) || 0), 0);
+    const savingsAcc = state.savingsAccount || { name: "Cuenta de ahorro", initialBalance: 0 };
+    const netWorth = totalInvested + (Number(savingsAcc.initialBalance) || 0) + totalAll;
+    const invGainPct = totalInvInit > 0 ? (((totalInvested - totalInvInit) / totalInvInit) * 100) : 0;
+
+    const sparkByMonth = {};
+    assets.forEach((a) => {
+      (a.history || []).forEach((h) => {
+        const k = String(h.date || "").slice(0, 7);
+        if (!k) return;
+        sparkByMonth[k] = (sparkByMonth[k] || 0) + (Number(h.value) || 0);
+      });
+    });
+    const sparkKeys = Object.keys(sparkByMonth).sort().slice(-6);
+    let sparkSvg = "";
+    if (sparkKeys.length >= 2) {
+      const vals = sparkKeys.map((k) => sparkByMonth[k]);
+      const mn = Math.min(...vals);
+      const mx = Math.max(...vals);
+      const sp = Math.max(mx - mn, mx * 0.08, 1);
+      const sw = 128, sh = 44;
+      const pts = vals.map((v, i) => {
+        const x = 6 + (i / (vals.length - 1)) * (sw - 12);
+        const y = sh - 6 - ((v - mn) / sp) * (sh - 14);
+        return { x, y };
+      });
+      const dLine = pts.map((p, i) => `${i === 0 ? "M" : "L"}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
+      const dArea = `${dLine} L${pts[pts.length - 1].x.toFixed(1)},${sh - 2} L${pts[0].x.toFixed(1)},${sh - 2} Z`;
+      sparkSvg = `
+        <svg width="${sw}" height="${sh}" viewBox="0 0 ${sw} ${sh}" style="flex-shrink:0; overflow:visible;">
+          <defs>
+            <linearGradient id="bentoSparkGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="${INCOME_COLOR}" stop-opacity="0.32" />
+              <stop offset="100%" stop-color="${INCOME_COLOR}" stop-opacity="0.02" />
+            </linearGradient>
+          </defs>
+          <path d="${dArea}" fill="url(#bentoSparkGrad)" />
+          <path d="${dLine}" fill="none" stroke="${INCOME_COLOR}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+          ${pts.map((p, i) => i === pts.length - 1 ? `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3.5" fill="${INCOME_COLOR}" stroke="var(--card)" stroke-width="1.5" />` : "").join("")}
+        </svg>
+      `;
+    }
+
     return `
       ${monthSelectorHtml()}
 
+      <!-- Bento Hero Card -->
       <div class="hero-card">
         <div class="hero-top">
           <div>
             <div class="hero-label">Balance del mes</div>
             <div class="hero-balance tabular">${fmt(net, true)}</div>
+            <div style="font-size:12px; opacity:.86; margin-top:2px;">
+              Acumulado: <strong class="tabular">${fmt(totalAll)}</strong>
+            </div>
           </div>
           ${inc > 0 ? `<div class="savings-pill">Ahorro<strong>${savingsRate}%</strong></div>` : ""}
         </div>
-        <div class="hero-metrics">
-          <div class="hero-metric">
-            <div class="hero-metric-icon">↙</div>
-            <div style="min-width:0;">
-              <div style="font-size:11px; opacity:.8;">Ingresos</div>
-              <div style="font-size:14px; font-weight:700;" class="tabular truncate">${fmt(inc)}</div>
-            </div>
+        <div class="hero-actions">
+          <button type="button" data-quick-add="1" class="hero-chip">+ Añadir</button>
+          <button type="button" data-goto="goals" class="hero-chip">🎯 Metas</button>
+          <button type="button" data-goto="patrimonio" class="hero-chip">📈 Patrim.</button>
+        </div>
+      </div>
+
+      <!-- Bento Dual Tiles: Metas (Lavender) & Presupuestos (Peach) -->
+      <div class="bento-grid">
+        <button type="button" data-goto="goals" class="bento-tile bento-lavender">
+          <div style="display:flex; align-items:center; gap:6px; font-size:13px; font-weight:700; color:var(--bento-lavender-accent);">
+            <span>🎯</span><span>Metas</span>
           </div>
-          <div class="hero-metric">
-            <div class="hero-metric-icon">↗</div>
-            <div style="min-width:0;">
-              <div style="font-size:11px; opacity:.8;">Gastos</div>
-              <div style="font-size:14px; font-weight:700;" class="tabular truncate">${fmt(exp)}</div>
-            </div>
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+            <span class="tabular" style="font-size:24px; font-weight:800; line-height:1;">${goalsPct}%</span>
+            <svg width="44" height="44" viewBox="0 0 44 44" style="flex-shrink:0;">
+              <circle cx="22" cy="22" r="${gRadius}" fill="none" stroke="var(--bento-lavender-accent)" stroke-opacity="0.2" stroke-width="5"/>
+              <circle cx="22" cy="22" r="${gRadius}" fill="none" stroke="var(--bento-lavender-accent)" stroke-width="5" stroke-linecap="round"
+                stroke-dasharray="${(goalsPct / 100) * gCirc} ${gCirc}" transform="rotate(-90 22 22)"/>
+            </svg>
+          </div>
+          <div style="font-size:11.5px; color:var(--muted);" class="truncate">
+            ${(state.goals || []).length ? `${fmtCompact(goalsTotalSaved)} ahorrados` : "Crea tu primera meta"}
+          </div>
+        </button>
+
+        <button type="button" data-goto="budgets" class="bento-tile bento-peach">
+          <div style="display:flex; align-items:center; gap:6px; font-size:13px; font-weight:700; color:var(--bento-peach-accent);">
+            <span>🎚️</span><span>Presup.</span>
+          </div>
+          <div class="tabular" style="font-size:24px; font-weight:800; line-height:1;">${budgetPct}%</div>
+          <div class="progress-track" style="height:7px; border:0; background:rgba(245,158,11,0.18);">
+            <div class="progress-fill" style="width:${budgetPct}%; background:${budgetPct >= 100 ? EXPENSE_COLOR : "var(--bento-peach-accent)"}"></div>
+          </div>
+          <div style="font-size:11.5px; color:var(--muted);" class="truncate">
+            ${totalBudgetLimit > 0 ? `${fmtCompact(totalBudgetSpent)} de ${fmtCompact(totalBudgetLimit)}` : "Sin límites definidos"}
+          </div>
+        </button>
+      </div>
+
+      <!-- Bento Wide Card: Patrimonio -->
+      <button type="button" data-goto="patrimonio" class="card" style="width:100%; text-align:left; cursor:pointer; display:flex; align-items:center; justify-content:space-between; gap:12px;">
+        <div style="min-width:0;">
+          <div style="display:flex; align-items:center; gap:6px; font-size:13px; font-weight:700; color:var(--muted);">
+            <span>📈</span><span>Patrimonio total</span>
+          </div>
+          <div class="tabular" style="font-size:24px; font-weight:800; margin-top:4px; letter-spacing:-0.02em;">${fmtCompact(netWorth)}</div>
+          <div style="font-size:12px; margin-top:2px; font-weight:600; color:${invGainPct >= 0 ? INCOME_COLOR : EXPENSE_COLOR};">
+            ${totalInvInit > 0 ? `${invGainPct >= 0 ? "+" : ""}${invGainPct.toFixed(1)}% en inversiones` : "Ver cuenta e inversiones ›"}
           </div>
         </div>
-        <div class="hero-footer">
-          <span>Balance acumulado total</span>
-          <strong class="tabular">${fmt(totalAll)}</strong>
-        </div>
+        ${sparkSvg}
+      </button>
+
+      <!-- Bento Pills: Ingresos (Mint) & Gastos (Coral) -->
+      <div class="bento-grid">
+        <button type="button" data-goto="transactions" class="bento-pill bento-mint">
+          <div style="min-width:0;">
+            <div style="font-size:11.5px; color:var(--muted); font-weight:600;">Ingresos</div>
+            <div class="tabular truncate" style="font-size:14.5px; font-weight:800; color:${INCOME_COLOR}; margin-top:1px;">+${fmtCompact(inc)}</div>
+          </div>
+          <span class="bento-arrow" style="background:rgba(0,168,120,0.16); color:${INCOME_COLOR};">↑</span>
+        </button>
+
+        <button type="button" data-goto="transactions" class="bento-pill bento-coral">
+          <div style="min-width:0;">
+            <div style="font-size:11.5px; color:var(--muted); font-weight:600;">Gastos</div>
+            <div class="tabular truncate" style="font-size:14.5px; font-weight:800; color:${EXPENSE_COLOR}; margin-top:1px;">-${fmtCompact(exp)}</div>
+          </div>
+          <span class="bento-arrow" style="background:rgba(244,63,94,0.15); color:${EXPENSE_COLOR};">↓</span>
+        </button>
       </div>
 
       ${alerts.length ? `
@@ -1980,6 +2095,7 @@
       selectedSliceId = null;
       render();
     }));
+    root.querySelectorAll("[data-quick-add]").forEach((btn) => (btn.onclick = () => openTxModal()));
     root.querySelectorAll("[data-goto]").forEach((btn) => (btn.onclick = () => {
       currentTab = btn.dataset.goto;
       selectedGoalId = null;
