@@ -268,6 +268,9 @@
     if (!s.healthConfig || typeof s.healthConfig !== "object") {
       s.healthConfig = {};
     }
+    if (!s.userProfile || typeof s.userProfile !== "object") {
+      s.userProfile = { name: "", avatarDataUrl: "" };
+    }
     return s;
   }
 
@@ -512,6 +515,67 @@
     return swipeWrapHtml(inner, `data-edit-tx="${t.id}"`, `data-delete-tx="${t.id}"`, false);
   }
 
+  function getProfileDisplay() {
+    const profile = state.userProfile && typeof state.userProfile === "object" ? state.userProfile : {};
+    let name = String(profile.name || "").trim();
+    if (!name && cloudUser && cloudUser.email) {
+      const prefix = cloudUser.email.split("@")[0].replace(/[._-]+/g, " ").trim();
+      if (prefix) name = prefix.charAt(0).toUpperCase() + prefix.slice(1);
+    }
+    const avatar = String(profile.avatarDataUrl || "");
+    const initial = name ? name.charAt(0).toUpperCase() : "👤";
+    return { name, avatar, initial };
+  }
+
+  function avatarCircleHtml(size = 44) {
+    const { avatar, initial, name } = getProfileDisplay();
+    if (avatar) {
+      return `<img src="${avatar}" alt="${escapeHtml(name || "Perfil")}" style="width:${size}px; height:${size}px; border-radius:50%; object-fit:cover; border:2px solid var(--border); flex-shrink:0; display:block;" />`;
+    }
+    return `<div style="width:${size}px; height:${size}px; border-radius:50%; background:linear-gradient(135deg,#14b8a6,#0f766e); color:#fff; display:flex; align-items:center; justify-content:center; font-size:${Math.round(size * 0.44)}px; font-weight:800; flex-shrink:0; border:2px solid var(--card); box-shadow:0 2px 8px rgba(13,148,136,0.22);">${escapeHtml(initial)}</div>`;
+  }
+
+  function greetingBannerHtml() {
+    const { name } = getProfileDisplay();
+    const hour = new Date().getHours();
+    const timeWord = hour >= 6 && hour < 13 ? "Buenos días" : (hour >= 13 && hour < 21 ? "Hola" : "Buenas noches");
+    const headline = name ? `¡${timeWord}, ${escapeHtml(name)}!` : `¡${timeWord}!`;
+    return `
+      <button type="button" data-open-settings="1" style="width:100%; border:0; background:transparent; color:inherit; padding:2px 2px 0; display:flex; align-items:center; gap:12px; text-align:left; cursor:pointer;">
+        ${avatarCircleHtml(46)}
+        <div style="flex:1; min-width:0;">
+          <div style="font-size:18px; font-weight:800; letter-spacing:-0.02em; line-height:1.15;" class="truncate">${headline}</div>
+          <div style="font-size:12px; color:var(--muted); margin-top:2px;">Así van tus finanzas · <span style="color:var(--accent); font-weight:600;">Editar perfil</span></div>
+        </div>
+      </button>
+    `;
+  }
+
+  function compressAvatarFile(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error("read error"));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error("img error"));
+        img.onload = () => {
+          const size = 160;
+          const canvas = document.createElement("canvas");
+          canvas.width = size;
+          canvas.height = size;
+          const ctx = canvas.getContext("2d");
+          const minSide = Math.min(img.width, img.height);
+          const sx = (img.width - minSide) / 2;
+          const sy = (img.height - minSide) / 2;
+          ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+          resolve(canvas.toDataURL("image/jpeg", 0.82));
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
   function renderDashboard() {
     const monthTxs = state.transactions.filter((t) => isSameMonth(t.date, selectedMonth))
       .sort((a, b) => new Date(b.date) - new Date(a.date));
@@ -599,6 +663,8 @@
     }
 
     return `
+      ${greetingBannerHtml()}
+
       ${monthSelectorHtml()}
 
       <!-- Bento Hero Card -->
@@ -2008,7 +2074,23 @@
       .map((d) => `<option value="${d}" ${startDay === d ? "selected" : ""}>Día ${d}${d === 1 ? " (mes natural)" : d === 25 ? " (ideal nómina 25)" : ""}</option>`)
       .join("");
     const cloudAvailable = window.MiCarteraCloud && window.MiCarteraCloud.isReady();
+    const profile = state.userProfile && typeof state.userProfile === "object" ? state.userProfile : { name: "", avatarDataUrl: "" };
+    let pendingAvatar = profile.avatarDataUrl || "";
     const html = `
+      <div class="card" style="background:var(--card-alt); padding:12px; display:flex; flex-direction:column; gap:10px;">
+        <strong style="font-size:13px;">👋 Perfil y bienvenida</strong>
+        <div style="display:flex; align-items:center; gap:12px;">
+          <div id="s-avatar-preview">${avatarCircleHtml(52)}</div>
+          <div style="flex:1; min-width:0; display:flex; flex-direction:column; gap:6px;">
+            <input id="s-profile-name" class="input" type="text" value="${escapeHtml(profile.name || "")}" placeholder="Tu nombre (ej. Carlos)" style="padding:8px 10px;" />
+            <div style="display:flex; gap:8px;">
+              <button type="button" id="s-avatar-pick" class="btn btn-outline" style="padding:6px 10px; font-size:12px;">Cambiar foto</button>
+              <button type="button" id="s-avatar-clear" class="btn btn-danger ${pendingAvatar ? "" : "hidden"}" style="padding:6px 10px; font-size:12px;">Quitar</button>
+            </div>
+            <input id="s-avatar-file" type="file" accept="image/*" class="hidden" />
+          </div>
+        </div>
+      </div>
       <div class="card" style="background:var(--card-alt); padding:12px; display:flex; flex-direction:column; gap:8px;">
         <div style="display:flex; justify-content:space-between; align-items:center;">
           <strong style="font-size:13px;">☁️ Sincronización Firebase</strong>
@@ -2058,6 +2140,10 @@
     `;
     openModal("Ajustes", html, () => {
       const prevStart = getMonthStartDay();
+      state.userProfile = {
+        name: document.getElementById("s-profile-name").value.trim(),
+        avatarDataUrl: pendingAvatar
+      };
       state.monthStartDay = Number(document.getElementById("s-startday").value) || 1;
       state.currency = document.getElementById("s-currency").value;
       state.theme = document.getElementById("s-theme").value;
@@ -2066,6 +2152,29 @@
       }
       saveState(); closeModal(); render(); showToast("Ajustes guardados");
     }, "Listo");
+    const avatarInput = document.getElementById("s-avatar-file");
+    const avatarClear = document.getElementById("s-avatar-clear");
+    const avatarPreview = document.getElementById("s-avatar-preview");
+    document.getElementById("s-avatar-pick").onclick = () => avatarInput.click();
+    avatarInput.onchange = async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      try {
+        pendingAvatar = await compressAvatarFile(file);
+        avatarPreview.innerHTML = `<img src="${pendingAvatar}" alt="Perfil" style="width:52px; height:52px; border-radius:50%; object-fit:cover; border:2px solid var(--border); display:block;" />`;
+        avatarClear.classList.remove("hidden");
+      } catch (err) {
+        showToast("No se pudo procesar la foto");
+      }
+      avatarInput.value = "";
+    };
+    avatarClear.onclick = () => {
+      pendingAvatar = "";
+      const nm = document.getElementById("s-profile-name").value.trim();
+      const ch = nm ? nm.charAt(0).toUpperCase() : "👤";
+      avatarPreview.innerHTML = `<div style="width:52px; height:52px; border-radius:50%; background:linear-gradient(135deg,#14b8a6,#0f766e); color:#fff; display:flex; align-items:center; justify-content:center; font-size:22px; font-weight:800;">${escapeHtml(ch)}</div>`;
+      avatarClear.classList.add("hidden");
+    };
     const loginBtn = document.getElementById("s-cloud-login");
     if (loginBtn) loginBtn.onclick = () => openAuthModal();
     const syncBtn = document.getElementById("s-cloud-sync");
@@ -2123,6 +2232,7 @@
       selectedSliceId = null;
       render();
     }));
+    root.querySelectorAll("[data-open-settings]").forEach((btn) => (btn.onclick = () => openSettingsModal()));
     root.querySelectorAll("[data-quick-add]").forEach((btn) => (btn.onclick = () => openTxModal()));
     root.querySelectorAll("[data-goto]").forEach((btn) => (btn.onclick = () => {
       currentTab = btn.dataset.goto;
