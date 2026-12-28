@@ -1586,12 +1586,99 @@
     }
   }
 
+  function openAuthModal() {
+    let mode = "signin";
+    function bodyHtml() {
+      return `
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; background:var(--card-alt); padding:4px; border-radius:12px; border:1px solid var(--border);">
+          <button type="button" data-amode="signin" class="btn" style="padding:8px; background:${mode === "signin" ? "var(--card)" : "transparent"}; color:${mode === "signin" ? "var(--text)" : "var(--muted)"}">Iniciar sesión</button>
+          <button type="button" data-amode="signup" class="btn" style="padding:8px; background:${mode === "signup" ? "var(--card)" : "transparent"}; color:${mode === "signup" ? "var(--text)" : "var(--muted)"}">Crear cuenta</button>
+        </div>
+        <input id="auth-email" class="input" type="email" autocomplete="email" placeholder="Correo electrónico" />
+        <input id="auth-pass" class="input" type="password" autocomplete="${mode === "signin" ? "current-password" : "new-password"}" placeholder="Contraseña (mín. 6 caracteres)" />
+        <div id="auth-error" class="hidden" style="font-size:12px; color:${EXPENSE_COLOR};"></div>
+        ${mode === "signin" ? `<button type="button" id="auth-reset" class="link-btn" style="text-align:left; font-size:12px;">¿Olvidaste tu contraseña?</button>` : ""}
+        <div style="font-size:11px; color:var(--muted);">
+          Al iniciar sesión por primera vez, tus datos locales actuales se subirán automáticamente a tu cuenta en Firebase.
+        </div>
+      `;
+    }
+
+    function wire() {
+      const body = document.getElementById("modal-body");
+      body.querySelectorAll("[data-amode]").forEach((btn) => (btn.onclick = () => {
+        const em = document.getElementById("auth-email").value;
+        const pw = document.getElementById("auth-pass").value;
+        mode = btn.dataset.amode;
+        body.innerHTML = bodyHtml();
+        document.getElementById("auth-email").value = em;
+        document.getElementById("auth-pass").value = pw;
+        document.getElementById("modal-save").textContent = mode === "signin" ? "Entrar" : "Registrar";
+        wire();
+      }));
+      const rst = document.getElementById("auth-reset");
+      if (rst) rst.onclick = async () => {
+        const email = document.getElementById("auth-email").value.trim();
+        if (!email) { showToast("Escribe tu correo primero"); return; }
+        try {
+          await window.MiCarteraCloud.resetPassword(email);
+          showToast("Correo de recuperación enviado");
+        } catch (err) {
+          showToast("No se pudo enviar el correo");
+        }
+      };
+    }
+
+    openModal("Cuenta en la nube", bodyHtml(), async () => {
+      const email = document.getElementById("auth-email").value.trim();
+      const pass = document.getElementById("auth-pass").value;
+      const errEl = document.getElementById("auth-error");
+      if (!email || pass.length < 6) {
+        errEl.textContent = "Introduce un correo válido y una contraseña de al menos 6 caracteres.";
+        errEl.classList.remove("hidden");
+        return;
+      }
+      errEl.classList.add("hidden");
+      try {
+        if (mode === "signin") {
+          await window.MiCarteraCloud.signIn(email, pass);
+          showToast("Sesión iniciada");
+        } else {
+          await window.MiCarteraCloud.signUp(email, pass);
+          showToast("Cuenta creada y sincronizada");
+        }
+        closeModal();
+      } catch (err) {
+        errEl.textContent = err && err.message ? err.message : "Error de autenticación.";
+        errEl.classList.remove("hidden");
+      }
+    }, "Entrar");
+    wire();
+  }
+
   function openSettingsModal() {
     const startDay = getMonthStartDay();
     const dayOptions = Array.from({ length: 28 }, (_, i) => i + 1)
       .map((d) => `<option value="${d}" ${startDay === d ? "selected" : ""}>Día ${d}${d === 1 ? " (mes natural)" : d === 25 ? " (ideal nómina 25)" : ""}</option>`)
       .join("");
+    const cloudAvailable = window.MiCarteraCloud && window.MiCarteraCloud.isReady();
     const html = `
+      <div class="card" style="background:var(--card-alt); padding:12px; display:flex; flex-direction:column; gap:8px;">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <strong style="font-size:13px;">☁️ Sincronización Firebase</strong>
+          <span style="font-size:11px; font-weight:700; color:${cloudUser ? INCOME_COLOR : "var(--muted)"};">${cloudUser ? "Conectado" : (cloudAvailable ? "Sin sesión" : "Sin conexión")}</span>
+        </div>
+        ${cloudUser ? `
+          <div style="font-size:12px; color:var(--muted);" class="truncate">${escapeHtml(cloudUser.email || "Usuario")}</div>
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+            <button type="button" id="s-cloud-sync" class="btn btn-primary" style="padding:8px; font-size:12px;">Sincronizar</button>
+            <button type="button" id="s-cloud-logout" class="btn btn-outline" style="padding:8px; font-size:12px;">Cerrar sesión</button>
+          </div>
+        ` : `
+          <div style="font-size:12px; color:var(--muted);">Guarda tus datos en la nube y sincroniza entre iPhone y ordenador.</div>
+          <button type="button" id="s-cloud-login" class="btn btn-primary" style="padding:9px; font-size:13px;" ${cloudAvailable ? "" : "disabled"}>Iniciar sesión / Crear cuenta</button>
+        `}
+      </div>
       <div>
         <label style="display:block; font-size:12px; color:var(--muted); margin-bottom:4px;">Día de inicio del mes financiero</label>
         <select id="s-startday" class="select">
@@ -1633,6 +1720,23 @@
       }
       saveState(); closeModal(); render(); showToast("Ajustes guardados");
     }, "Listo");
+    const loginBtn = document.getElementById("s-cloud-login");
+    if (loginBtn) loginBtn.onclick = () => openAuthModal();
+    const syncBtn = document.getElementById("s-cloud-sync");
+    if (syncBtn) syncBtn.onclick = async () => {
+      try {
+        await window.MiCarteraCloud.saveState(cloudUser.uid, state);
+        showToast("Datos sincronizados con Firebase");
+      } catch (err) {
+        showToast("Error al sincronizar");
+      }
+    };
+    const logoutBtn = document.getElementById("s-cloud-logout");
+    if (logoutBtn) logoutBtn.onclick = async () => {
+      await window.MiCarteraCloud.signOut();
+      closeModal();
+      showToast("Sesión cerrada");
+    };
     document.getElementById("s-export").onclick = exportCSV;
     const importInput = document.getElementById("s-import-file");
     document.getElementById("s-import").onclick = () => importInput.click();
@@ -1904,5 +2008,43 @@
     installBtn.classList.add("hidden");
   };
 
+  function initFirebaseSync() {
+    if (!window.MiCarteraCloud || !window.MiCarteraCloud.isReady()) return;
+    window.MiCarteraCloud.onAuthChange(async (user) => {
+      cloudUser = user || null;
+      if (!cloudUser) {
+        render();
+        return;
+      }
+      try {
+        const remote = await window.MiCarteraCloud.loadState(cloudUser.uid);
+        if (remote) {
+          cloudApplyingRemote = true;
+          state = normalizeState(remote);
+          selectedMonth = currentCycleDate();
+          try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
+          cloudApplyingRemote = false;
+          render();
+          showToast("Datos cargados desde Firebase");
+        } else {
+          // First sign-in: migrate existing localStorage data to Firestore
+          await window.MiCarteraCloud.saveState(cloudUser.uid, state);
+          showToast("Datos locales migrados a Firebase");
+        }
+        window.MiCarteraCloud.subscribeState(cloudUser.uid, (remoteData) => {
+          cloudApplyingRemote = true;
+          state = normalizeState(remoteData);
+          try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
+          cloudApplyingRemote = false;
+          render();
+        });
+      } catch (err) {
+        console.warn("Firebase sync init error:", err);
+        showToast("No se pudo sincronizar con Firebase");
+      }
+    });
+  }
+
   render();
+  initFirebaseSync();
 })();
