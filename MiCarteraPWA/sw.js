@@ -1,10 +1,11 @@
-const CACHE_NAME = "micartera-pwa-v13";
+const CACHE_NAME = "micartera-pwa-v14";
 const ASSETS = [
   "./",
   "./index.html",
   "./styles.css?v=13",
   "./firebase-sync.js?v=8",
-  "./app.js?v=13",
+  "./salud-financiera.js?v=14",
+  "./app.js?v=14",
   "./manifest.webmanifest",
   "./icons/icon-192.png",
   "./icons/icon-512.png",

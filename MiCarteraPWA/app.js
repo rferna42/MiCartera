@@ -265,6 +265,9 @@
     if (!s.savingsAccount || typeof s.savingsAccount !== "object") {
       s.savingsAccount = { name: "Cuenta de ahorro", initialBalance: 0 };
     }
+    if (!s.healthConfig || typeof s.healthConfig !== "object") {
+      s.healthConfig = {};
+    }
     return s;
   }
 
@@ -612,6 +615,7 @@
         </div>
         <div class="hero-actions">
           <button type="button" data-quick-add="1" class="hero-chip">+ Añadir</button>
+          <button type="button" data-goto="salud" class="hero-chip">💚 Salud</button>
           <button type="button" data-goto="goals" class="hero-chip">🎯 Metas</button>
           <button type="button" data-goto="patrimonio" class="hero-chip">📈 Patrim.</button>
         </div>
@@ -682,6 +686,22 @@
           <span class="bento-arrow" style="background:rgba(244,63,94,0.15); color:${EXPENSE_COLOR};">↓</span>
         </button>
       </div>
+
+      ${window.MiCarteraSalud ? (() => {
+        const sHelpers = { isSameMonth, catById, monthlyFactor, fmt, fmtCompact, parseAmt };
+        const sDerived = window.MiCarteraSalud.deriveInputs(state, selectedMonth, sHelpers);
+        const sRes = window.MiCarteraSalud.calculate(sDerived.inputs);
+        return `
+          <button type="button" data-goto="salud" class="card" style="width:100%; text-align:left; cursor:pointer; display:flex; align-items:center; gap:12px;">
+            <div class="badge" style="background:${sRes.ratingColor}22; color:${sRes.ratingColor}; font-size:14px; font-weight:800; width:44px; height:44px;">${sRes.score}/${sRes.maxScore}</div>
+            <div style="flex:1; min-width:0;">
+              <div style="font-size:14.5px; font-weight:700;">Salud Financiera</div>
+              <div style="font-size:12px; color:${sRes.ratingColor}; font-weight:600;" class="truncate">${sRes.ratingLabel}</div>
+            </div>
+            <span style="font-size:13px; color:var(--muted); font-weight:600;">Ver ›</span>
+          </button>
+        `;
+      })() : ""}
 
       ${alerts.length ? `
         <div class="card">
@@ -1352,7 +1372,8 @@
       budgets: "Presupuestos",
       goals: selectedGoalId ? "Detalle de meta" : "Metas de ahorro",
       recurring: "Fijos y suscripciones",
-      patrimonio: selectedAssetId ? "Detalle de activo" : "Patrimonio"
+      patrimonio: selectedAssetId ? "Detalle de activo" : "Patrimonio",
+      salud: "Salud Financiera"
     };
     document.getElementById("nav-title").textContent = titles[currentTab];
 
@@ -1367,6 +1388,13 @@
     else if (currentTab === "goals") content.innerHTML = renderGoals();
     else if (currentTab === "recurring") content.innerHTML = renderRecurring();
     else if (currentTab === "patrimonio") content.innerHTML = renderPatrimonio();
+    else if (currentTab === "salud" && window.MiCarteraSalud) {
+      content.innerHTML = window.MiCarteraSalud.renderView({
+        state,
+        selectedMonth,
+        helpers: { isSameMonth, catById, monthlyFactor, fmt, fmtCompact, parseAmt }
+      });
+    }
 
     bindContentEvents();
   }
@@ -2161,6 +2189,23 @@
       saveState(); render(); showToast(`"${r.title}" registrado hoy`);
     }));
 
+    root.querySelectorAll("[data-open-salud-sim]").forEach((el) => (el.onclick = () => {
+      if (!window.MiCarteraSalud) return;
+      window.MiCarteraSalud.openSimulatorModal({
+        state,
+        selectedMonth,
+        helpers: { isSameMonth, catById, monthlyFactor, fmt, fmtCompact, parseAmt },
+        openModal,
+        closeModal,
+        saveState,
+        render,
+        showToast
+      });
+    }));
+    root.querySelectorAll("[data-reset-salud]").forEach((el) => (el.onclick = () => {
+      state.healthConfig = {};
+      saveState(); render(); showToast("Datos automáticos restaurados");
+    }));
     root.querySelectorAll("[data-edit-savings]").forEach((el) => (el.onclick = () => openSavingsAccountModal()));
     root.querySelectorAll("[data-open-asset]").forEach((el) => (el.onclick = () => { selectedAssetId = el.dataset.openAsset; render(); }));
     root.querySelectorAll("[data-close-asset]").forEach((el) => (el.onclick = () => { selectedAssetId = null; render(); }));
@@ -2455,6 +2500,18 @@
     else if (currentTab === "goals") openGoalModal();
     else if (currentTab === "recurring") openRecurringModal();
     else if (currentTab === "patrimonio") openAssetModal();
+    else if (currentTab === "salud" && window.MiCarteraSalud) {
+      window.MiCarteraSalud.openSimulatorModal({
+        state,
+        selectedMonth,
+        helpers: { isSameMonth, catById, monthlyFactor, fmt, fmtCompact, parseAmt },
+        openModal,
+        closeModal,
+        saveState,
+        render,
+        showToast
+      });
+    }
     else openTxModal();
   };
   document.getElementById("modal-cancel").onclick = closeModal;
