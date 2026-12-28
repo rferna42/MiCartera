@@ -1840,25 +1840,25 @@
 
   function openSavingsAccountModal() {
     const acc = state.savingsAccount || { name: "Cuenta de ahorro", initialBalance: 0 };
-    const goalsSaved = (state.goals || []).reduce((s, g) => s + (Number(g.current) || 0), 0);
+    const netCashflow = (state.transactions || []).reduce((s, t) => s + (t.type === "income" ? Number(t.amount) : -Number(t.amount)), 0);
     const html = `
       <div>
         <label style="display:block; font-size:12px; color:var(--muted); margin-bottom:4px;">Nombre de la cuenta</label>
         <input id="sa-name" class="input" type="text" value="${escapeHtml(acc.name || "Cuenta de ahorro")}" placeholder="Cuenta de ahorro" />
       </div>
       <div>
-        <label style="display:block; font-size:12px; color:var(--muted); margin-bottom:4px;">Capital inicial (${state.currency})</label>
+        <label style="display:block; font-size:12px; color:var(--muted); margin-bottom:4px;">Ahorros en el banco (${state.currency})</label>
         <input id="sa-initial" class="input tabular" type="text" inputmode="decimal" value="${String(acc.initialBalance || 0).replace(".", ",")}" placeholder="0,00" style="font-size:24px; font-weight:800;" />
         <div style="font-size:12px; color:var(--muted); margin-top:6px;">
-          A este saldo se suma automáticamente lo que ahorres en <strong>Metas</strong> (actualmente <strong class="tabular">${fmt(goalsSaved)}</strong>).
+          A este saldo se le suma automáticamente el balance acumulado de tus movimientos (actualmente <strong class="tabular" style="color:${netCashflow >= 0 ? INCOME_COLOR : EXPENSE_COLOR}">${fmt(netCashflow, true)}</strong>). Si es positivo suma; si es negativo resta.
         </div>
       </div>
     `;
     openModal("Cuenta de ahorro", html, () => {
       const name = document.getElementById("sa-name").value.trim() || "Cuenta de ahorro";
       const initVal = parseAmt(document.getElementById("sa-initial").value);
-      if (!Number.isFinite(initVal) || initVal < 0) {
-        showToast("Introduce un saldo inicial válido");
+      if (!Number.isFinite(initVal)) {
+        showToast("Introduce un saldo válido");
         return;
       }
       state.savingsAccount = { name, initialBalance: initVal };
