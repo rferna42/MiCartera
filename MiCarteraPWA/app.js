@@ -1480,14 +1480,14 @@
         state.categories.push({ id: "c-goals", name: "Metas", emoji: "🎯", color: "#0F766E", kind: "both" });
       }
 
-      g.current = Math.max(0, g.current + signed);
-      g.contributions = g.contributions || [];
-      g.contributions.push({ id: uid("gc"), amount: signed, date: iso, note });
+      const contribId = uid("gc");
+      let linkedTxId = null;
 
       if (recordTx) {
+        linkedTxId = uid("tx");
         const absAmount = Math.abs(signed);
         state.transactions.push({
-          id: uid("tx"),
+          id: linkedTxId,
           title: isWithdraw ? `Retirada meta: ${g.name}` : `Meta: ${g.name}`,
           amount: absAmount,
           type: isWithdraw ? "income" : "expense",
@@ -1497,6 +1497,16 @@
         });
       }
 
+      g.current = Math.max(0, g.current + signed);
+      g.contributions = g.contributions || [];
+      g.contributions.push({
+        id: contribId,
+        amount: signed,
+        date: iso,
+        note,
+        ...(linkedTxId ? { transactionId: linkedTxId } : {})
+      });
+
       saveState(); closeModal(); render();
       showToast(
         recordTx
@@ -1504,6 +1514,94 @@
           : (isWithdraw ? "Retirada registrada" : "¡Aportación añadida!")
       );
     }, "Confirmar");
+  }
+
+  function openEditContributionModal(goalId, contribId) {
+    const g = state.goals.find((x) => x.id === goalId);
+    if (!g) return;
+    const c = (g.contributions || []).find((x) => x.id === contribId);
+    if (!c) return;
+
+    let mode = c.amount < 0 ? "withdraw" : "deposit";
+    const absVal = Math.abs(Number(c.amount) || 0);
+    const dateVal = String(c.date || new Date().toISOString()).slice(0, 10);
+    const linkedTx = c.transactionId
+      ? state.transactions.find((t) => t.id === c.transactionId)
+      : null;
+
+    function renderBody() {
+      return `
+        <div style="font-size:13px; color:var(--muted);">${escapeHtml(g.emoji)} ${escapeHtml(g.name)}</div>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; background:var(--card-alt); padding:4px; border-radius:12px; border:1px solid var(--border);">
+          <button type="button" data-cmode="deposit" class="btn" style="padding:8px; background:${mode === "deposit" ? "var(--card)" : "transparent"}; color:${mode === "deposit" ? INCOME_COLOR : "var(--muted)"}">Aportación (+)</button>
+          <button type="button" data-cmode="withdraw" class="btn" style="padding:8px; background:${mode === "withdraw" ? "var(--card)" : "transparent"}; color:${mode === "withdraw" ? EXPENSE_COLOR : "var(--muted)"}">Retirada (−)</button>
+        </div>
+        <div>
+          <label style="display:block; font-size:12px; color:var(--muted); margin-bottom:4px;">Importe (${state.currency})</label>
+          <input id="ec-amount" class="input tabular" type="text" inputmode="decimal" value="${String(absVal).replace(".", ",")}" placeholder="0,00" style="font-size:24px; font-weight:800;" />
+        </div>
+        <div>
+          <label style="display:block; font-size:12px; color:var(--muted); margin-bottom:4px;">Fecha</label>
+          <input id="ec-date" class="input" type="date" value="${dateVal}" />
+        </div>
+        <input id="ec-note" class="input" type="text" value="${escapeHtml(c.note || "")}" placeholder="Nota opcional" />
+        ${linkedTx ? `<div style="font-size:12px; color:var(--muted); padding:8px 10px; border-radius:10px; background:var(--card-alt); border:1px solid var(--border);">Esta aportación está vinculada a <strong>Movimientos</strong>. Al editarla o eliminarla se actualizará automáticamente.</div>` : ""}
+        <button type="button" id="ec-delete" class="btn btn-danger">Eliminar aportación</button>
+      `;
+    }
+
+    function wire() {
+      const body = document.getElementById("modal-body");
+      body.querySelectorAll("[data-cmode]").forEach((btn) => (btn.onclick = () => {
+        const amt = document.getElementById("ec-amount").value;
+        const dt = document.getElementById("ec-date").value;
+        const nt = document.getElementById("ec-note").value;
+        mode = btn.dataset.cmode;
+        body.innerHTML = renderBody();
+        document.getElementById("ec-amount").value = amt;
+        document.getElementById("ec-date").value = dt;
+        document.getElementById("ec-note").value = nt;
+        wire();
+      }));
+      const delBtn = document.getElementById("ec-delete");
+      if (delBtn) delBtn.onclick = () => {
+        const oldSigned = Number(c.amount) || 0;
+        g.current = Math.max(0, (Number(g.current) || 0) - oldSigned);
+        g.contributions = (g.contributions || []).filter((x) => x.id !== c.id);
+        if (c.transactionId) {
+          state.transactions = state.transactions.filter((t) => t.id !== c.transactionId);
+        }
+        saveState(); closeModal(); render(); showToast("Aportación eliminada");
+      };
+    }
+
+    openModal("Editar aportación", renderBody(), () => {
+      const val = parseAmt(document.getElementById("ec-amount").value);
+      if (!Number.isFinite(val) || val <= 0) { showToast("Introduce un importe válido"); return; }
+
+      const newDateVal = document.getElementById("ec-date").value || dateVal;
+      const iso = new Date(newDateVal + "T12:00:00").toISOString();
+      const note = document.getElementById("ec-note").value.trim();
+      const isWithdraw = mode === "withdraw";
+      const oldSigned = Number(c.amount) || 0;
+      const newSigned = isWithdraw ? -val : val;
+
+      g.current = Math.max(0, (Number(g.current) || 0) - oldSigned + newSigned);
+      c.amount = newSigned;
+      c.date = iso;
+      c.note = note;
+
+      if (linkedTx) {
+        linkedTx.amount = val;
+        linkedTx.type = isWithdraw ? "income" : "expense";
+        linkedTx.date = iso;
+        linkedTx.title = isWithdraw ? `Retirada meta: ${g.name}` : `Meta: ${g.name}`;
+        linkedTx.note = note || (isWithdraw ? "Traspaso desde meta de ahorro" : "Aportación a meta de ahorro");
+      }
+
+      saveState(); closeModal(); render(); showToast("Aportación actualizada");
+    }, "Guardar");
+    wire();
   }
 
   function openRecurringModal(existingId = null) {
