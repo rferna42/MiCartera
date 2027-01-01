@@ -1,6 +1,9 @@
 (() => {
   const ESSENTIAL_CATEGORY_IDS = new Set(["c-home", "c-util", "c-food", "c-car", "c-health"]);
   const ESSENTIAL_NAMES = ["vivienda", "alquiler", "parking", "suministros", "alimentación", "supermercado", "transporte", "salud"];
+  const DEBT_CATEGORY_IDS = new Set(["c-debt"]);
+  const DEBT_CAT_NAMES = ["préstamo", "prestamo", "deuda", "financiación", "financiacion", "hipoteca", "cuota"];
+  const DEBT_TITLE_KEYWORDS = ["cuota vehículo", "cuota vehiculo", "cuota coche", "préstamo", "prestamo", "financiación", "financiacion", "hipoteca"];
 
   const INCOME_COLOR = "#00A878";
   const EXPENSE_COLOR = "#F43F5E";
@@ -19,8 +22,17 @@
     return Number.isFinite(n) ? n : null;
   }
 
+  function isDebtItem(item, cat) {
+    if (cat && DEBT_CATEGORY_IDS.has(cat.id)) return true;
+    const catName = String((cat && cat.name) || "").toLowerCase();
+    if (DEBT_CAT_NAMES.some((k) => catName.includes(k))) return true;
+    const title = String((item && item.title) || "").toLowerCase();
+    return DEBT_TITLE_KEYWORDS.some((k) => title.includes(k));
+  }
+
   function isEssentialCategory(cat) {
     if (!cat) return false;
+    if (DEBT_CATEGORY_IDS.has(cat.id)) return false;
     if (ESSENTIAL_CATEGORY_IDS.has(cat.id)) return true;
     const name = String(cat.name || "").toLowerCase();
     return ESSENTIAL_NAMES.some((k) => name.includes(k));
@@ -66,13 +78,31 @@
         .reduce((s, r) => s + safeNum(r.amount) * monthlyFactor(r.frequency), 0);
     }
 
-    // Gastos fijos esenciales del mes (o recurrentes esenciales)
+    // Cuotas de deuda mensual: categoría "Préstamos / Deuda" o palabras clave (ej. cuota vehículo)
+    let autoDebtMonthly = monthTxs
+      .filter((t) => t.type === "expense" && isDebtItem(t, catById(t.categoryId)))
+      .reduce((s, t) => s + safeNum(t.amount), 0);
+    if (autoDebtMonthly <= 0) {
+      autoDebtMonthly = recurring
+        .filter((r) => r.type === "expense" && isDebtItem(r, catById(r.categoryId)))
+        .reduce((s, r) => s + safeNum(r.amount) * monthlyFactor(r.frequency), 0);
+    }
+
+    // Gastos fijos esenciales del mes (excluyendo cuotas de deuda para no duplicar)
     let autoEssentials = monthTxs
-      .filter((t) => t.type === "expense" && isEssentialCategory(catById(t.categoryId)))
+      .filter((t) => {
+        if (t.type !== "expense") return false;
+        const cat = catById(t.categoryId);
+        return isEssentialCategory(cat) && !isDebtItem(t, cat);
+      })
       .reduce((s, t) => s + safeNum(t.amount), 0);
     if (autoEssentials <= 0) {
       autoEssentials = recurring
-        .filter((r) => r.type === "expense" && isEssentialCategory(catById(r.categoryId)))
+        .filter((r) => {
+          if (r.type !== "expense") return false;
+          const cat = catById(r.categoryId);
+          return isEssentialCategory(cat) && !isDebtItem(r, cat);
+        })
         .reduce((s, r) => s + safeNum(r.amount) * monthlyFactor(r.frequency), 0);
     }
 
@@ -97,7 +127,7 @@
     const autoValues = {
       ingresosNetosMensuales: Math.max(0, autoIncome),
       gastosFijosEsenciales: Math.max(0, autoEssentials),
-      cuotasDeudaMensual: 0,
+      cuotasDeudaMensual: Math.max(0, autoDebtMonthly),
       ahorroInversionMensual: Math.max(0, autoSavingsInv),
       fondoEmergenciaLiquido: Math.max(0, autoLiquid),
       patrimonioInvertido: Math.max(0, autoInvested),
@@ -470,6 +500,9 @@
     const html = `
       <div style="font-size:12px; color:var(--muted);">
         Ajusta cualquiera de estos parámetros para simular escenarios (ej. subir tu ETF a 450 €/mes) o añadir tus deudas e histórico de 12 meses.
+      </div>
+      <div style="font-size:11.5px; color:var(--muted); background:var(--card-alt); border:1px solid var(--border); border-radius:12px; padding:8px 10px;">
+        💡 <strong>Cálculo automático:</strong> usa la categoría <strong>💳 Préstamos / Deuda</strong> (o títulos como <em>«cuota vehículo»</em>) para que las cuotas se sumen solas en <em>Cuotas deuda/mes</em> y no se dupliquen en <em>Esenciales</em>.
       </div>
       <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
         <div>

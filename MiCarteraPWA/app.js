@@ -31,7 +31,8 @@
     { id: "c-free", name: "Freelance", emoji: "💻", color: "#34C759", kind: "income" },
     { id: "c-inv", name: "Inversiones", emoji: "📈", color: "#0A84FF", kind: "income" },
     { id: "c-other-i", name: "Otros ingresos", emoji: "➕", color: "#30B0C7", kind: "income" },
-    { id: "c-goals", name: "Metas", emoji: "🎯", color: "#0F766E", kind: "both" }
+    { id: "c-goals", name: "Metas", emoji: "🎯", color: "#0F766E", kind: "both" },
+    { id: "c-debt", name: "Préstamos / Deuda", emoji: "💳", color: "#F43F5E", kind: "expense" }
   ];
 
   const DEFAULT_BANKS = [
@@ -190,6 +191,9 @@
   if (!Array.isArray(state.banks) || !state.banks.length) {
     state.banks = JSON.parse(JSON.stringify(DEFAULT_BANKS));
   }
+  if (Array.isArray(state.categories) && !state.categories.some((c) => c.id === "c-debt")) {
+    state.categories.push({ id: "c-debt", name: "Préstamos / Deuda", emoji: "💳", color: "#F43F5E", kind: "expense" });
+  }
 
   function bankById(id) {
     const list = Array.isArray(state.banks) && state.banks.length ? state.banks : DEFAULT_BANKS;
@@ -267,8 +271,13 @@
     if (!Number.isInteger(s.monthStartDay) || s.monthStartDay < 1 || s.monthStartDay > 28) s.monthStartDay = 1;
     if (!Array.isArray(s.categories) || !s.categories.length) {
       s.categories = JSON.parse(JSON.stringify(DEFAULT_CATEGORIES));
-    } else if (!s.categories.some((c) => c.id === "c-goals")) {
-      s.categories.push({ id: "c-goals", name: "Metas", emoji: "🎯", color: "#0F766E", kind: "both" });
+    } else {
+      if (!s.categories.some((c) => c.id === "c-goals")) {
+        s.categories.push({ id: "c-goals", name: "Metas", emoji: "🎯", color: "#0F766E", kind: "both" });
+      }
+      if (!s.categories.some((c) => c.id === "c-debt")) {
+        s.categories.push({ id: "c-debt", name: "Préstamos / Deuda", emoji: "💳", color: "#F43F5E", kind: "expense" });
+      }
     }
     if (!Array.isArray(s.transactions)) s.transactions = [];
     if (!Array.isArray(s.budgets)) s.budgets = [];
