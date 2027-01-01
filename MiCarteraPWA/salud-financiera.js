@@ -1,9 +1,20 @@
 (() => {
   const ESSENTIAL_CATEGORY_IDS = new Set(["c-home", "c-util", "c-food", "c-car", "c-health"]);
-  const ESSENTIAL_NAMES = ["vivienda", "alquiler", "parking", "suministros", "alimentación", "supermercado", "transporte", "salud"];
+  const ESSENTIAL_NAMES = ["vivienda", "hogar", "alquiler", "parking", "garaje", "suministros", "alimentación", "alimentacion", "supermercado", "transporte", "salud"];
+  const ESSENTIAL_TITLE_KEYWORDS = [
+    "alquiler", "parking", "garaje", "suministros", "internet", "fibra", "luz", "agua", "gas",
+    "comunidad", "supermercado", "alimentación", "alimentacion", "comida",
+    "seguro hogar", "seguro coche", "seguro salud", "seguro médico", "seguro medico"
+  ];
   const DEBT_CATEGORY_IDS = new Set(["c-debt"]);
   const DEBT_CAT_NAMES = ["préstamo", "prestamo", "deuda", "financiación", "financiacion", "hipoteca", "cuota"];
-  const DEBT_TITLE_KEYWORDS = ["cuota vehículo", "cuota vehiculo", "cuota coche", "préstamo", "prestamo", "financiación", "financiacion", "hipoteca"];
+  const DEBT_TITLE_KEYWORDS = [
+    "cuota vehículo", "cuota vehiculo", "cuota coche", "préstamo", "prestamo",
+    "financiación", "financiacion", "hipoteca", "leasing", "renting"
+  ];
+  const SAVINGS_CATEGORY_IDS = new Set(["c-goals", "c-inv", "c-savings"]);
+  const SAVINGS_CAT_NAMES = ["ahorro", "inversión", "inversion", "etf", "pensión", "pension", "meta"];
+  const SAVINGS_TITLE_KEYWORDS = ["etf", "plan de pensiones", "pensiones", "ahorro", "indexado", "inversión", "inversion", "aportación"];
 
   const INCOME_COLOR = "#00A878";
   const EXPENSE_COLOR = "#F43F5E";
@@ -30,12 +41,21 @@
     return DEBT_TITLE_KEYWORDS.some((k) => title.includes(k));
   }
 
-  function isEssentialCategory(cat) {
-    if (!cat) return false;
-    if (DEBT_CATEGORY_IDS.has(cat.id)) return false;
-    if (ESSENTIAL_CATEGORY_IDS.has(cat.id)) return true;
-    const name = String(cat.name || "").toLowerCase();
-    return ESSENTIAL_NAMES.some((k) => name.includes(k));
+  function isSavingsInvItem(item, cat) {
+    if (cat && SAVINGS_CATEGORY_IDS.has(cat.id)) return true;
+    const catName = String((cat && cat.name) || "").toLowerCase();
+    if (SAVINGS_CAT_NAMES.some((k) => catName.includes(k))) return true;
+    const title = String((item && item.title) || "").toLowerCase();
+    return SAVINGS_TITLE_KEYWORDS.some((k) => title.includes(k));
+  }
+
+  function isEssentialItem(item, cat) {
+    if (isDebtItem(item, cat) || isSavingsInvItem(item, cat)) return false;
+    if (cat && ESSENTIAL_CATEGORY_IDS.has(cat.id)) return true;
+    const catName = String((cat && cat.name) || "").toLowerCase();
+    if (ESSENTIAL_NAMES.some((k) => catName.includes(k))) return true;
+    const title = String((item && item.title) || "").toLowerCase();
+    return ESSENTIAL_TITLE_KEYWORDS.some((k) => title.includes(k));
   }
 
   function findHistoricalInvested12mAgo(assets) {
@@ -68,47 +88,56 @@
     const recurring = (state.recurring || []).filter((r) => r.active);
     const assets = state.assets || [];
 
-    // Ingresos netos del mes (si el mes no tiene movimientos, usa ingresos recurrentes activos)
-    let autoIncome = monthTxs
-      .filter((t) => t.type === "income")
-      .reduce((s, t) => s + safeNum(t.amount), 0);
+    // Ingresos netos mensuales: prioridad a ingresos recurrentes activos en Fijos
+    let autoIncome = recurring
+      .filter((r) => r.type === "income")
+      .reduce((s, r) => s + safeNum(r.amount) * monthlyFactor(r.frequency), 0);
     if (autoIncome <= 0) {
-      autoIncome = recurring
-        .filter((r) => r.type === "income")
-        .reduce((s, r) => s + safeNum(r.amount) * monthlyFactor(r.frequency), 0);
+      autoIncome = monthTxs
+        .filter((t) => t.type === "income")
+        .reduce((s, t) => s + safeNum(t.amount), 0);
     }
 
-    // Cuotas de deuda mensual: categoría "Préstamos / Deuda" o palabras clave (ej. cuota vehículo)
-    let autoDebtMonthly = monthTxs
-      .filter((t) => t.type === "expense" && isDebtItem(t, catById(t.categoryId)))
-      .reduce((s, t) => s + safeNum(t.amount), 0);
+    // Cuotas de deuda mensual: prioridad a Fijos (categoría "Préstamos / Deuda" o palabras clave)
+    let autoDebtMonthly = recurring
+      .filter((r) => r.type === "expense" && isDebtItem(r, catById(r.categoryId)))
+      .reduce((s, r) => s + safeNum(r.amount) * monthlyFactor(r.frequency), 0);
     if (autoDebtMonthly <= 0) {
-      autoDebtMonthly = recurring
-        .filter((r) => r.type === "expense" && isDebtItem(r, catById(r.categoryId)))
-        .reduce((s, r) => s + safeNum(r.amount) * monthlyFactor(r.frequency), 0);
+      autoDebtMonthly = monthTxs
+        .filter((t) => t.type === "expense" && isDebtItem(t, catById(t.categoryId)))
+        .reduce((s, t) => s + safeNum(t.amount), 0);
     }
 
-    // Gastos fijos esenciales del mes (excluyendo cuotas de deuda para no duplicar)
-    let autoEssentials = monthTxs
+    // Gastos fijos esenciales: suma todos los fijos esenciales activos (alquiler, parking, suministros...)
+    // + movimientos esenciales de categorías que NO tengan ya un gasto fijo activo (ej. supermercado variable)
+    const recEssentialItems = recurring.filter(
+      (r) => r.type === "expense" && isEssentialItem(r, catById(r.categoryId))
+    );
+    const recEssentialCatIds = new Set(recEssentialItems.map((r) => r.categoryId));
+    let autoEssentials = recEssentialItems
+      .reduce((s, r) => s + safeNum(r.amount) * monthlyFactor(r.frequency), 0);
+    autoEssentials += monthTxs
       .filter((t) => {
         if (t.type !== "expense") return false;
-        const cat = catById(t.categoryId);
-        return isEssentialCategory(cat) && !isDebtItem(t, cat);
+        if (recEssentialCatIds.has(t.categoryId)) return false;
+        return isEssentialItem(t, catById(t.categoryId));
       })
       .reduce((s, t) => s + safeNum(t.amount), 0);
-    if (autoEssentials <= 0) {
-      autoEssentials = recurring
-        .filter((r) => {
-          if (r.type !== "expense") return false;
-          const cat = catById(r.categoryId);
-          return isEssentialCategory(cat) && !isDebtItem(r, cat);
-        })
-        .reduce((s, r) => s + safeNum(r.amount) * monthlyFactor(r.frequency), 0);
-    }
 
-    // Ahorro / inversión mensual: aportaciones a Metas + gastos en categoría Inversiones
-    const autoSavingsInv = monthTxs
-      .filter((t) => t.type === "expense" && (t.categoryId === "c-goals" || t.categoryId === "c-inv"))
+    // Ahorro / inversión mensual: fijos activos de ahorro/ETF/pensión/metas
+    // + movimientos del mes en categorías de ahorro/inversión/metas sin fijo en esa categoría
+    const recSavingsItems = recurring.filter(
+      (r) => r.type === "expense" && isSavingsInvItem(r, catById(r.categoryId))
+    );
+    const recSavingsCatIds = new Set(recSavingsItems.map((r) => r.categoryId));
+    let autoSavingsInv = recSavingsItems
+      .reduce((s, r) => s + safeNum(r.amount) * monthlyFactor(r.frequency), 0);
+    autoSavingsInv += monthTxs
+      .filter((t) => {
+        if (t.type !== "expense") return false;
+        if (recSavingsCatIds.has(t.categoryId)) return false;
+        return isSavingsInvItem(t, catById(t.categoryId));
+      })
       .reduce((s, t) => s + safeNum(t.amount), 0);
 
     // Fondo de emergencia líquido: saldo bancario + balance neto acumulado
@@ -501,8 +530,12 @@
       <div style="font-size:12px; color:var(--muted);">
         Ajusta cualquiera de estos parámetros para simular escenarios (ej. subir tu ETF a 450 €/mes) o añadir tus deudas e histórico de 12 meses.
       </div>
-      <div style="font-size:11.5px; color:var(--muted); background:var(--card-alt); border:1px solid var(--border); border-radius:12px; padding:8px 10px;">
-        💡 <strong>Cálculo automático:</strong> usa la categoría <strong>💳 Préstamos / Deuda</strong> (o títulos como <em>«cuota vehículo»</em>) para que las cuotas se sumen solas en <em>Cuotas deuda/mes</em> y no se dupliquen en <em>Esenciales</em>.
+      <div style="font-size:11.5px; color:var(--muted); background:var(--card-alt); border:1px solid var(--border); border-radius:12px; padding:8px 10px; line-height:1.45;">
+        💡 <strong>Cálculo automático desde Fijos:</strong><br/>
+        • <strong>Ingresos</strong>: toma tus <em>Ingresos recurrentes</em> activos.<br/>
+        • <strong>Esenciales</strong>: suma <em>Alquiler, Parking, Suministros, Internet, Alimentación…</em> activos (y gastos variables sin fijo).<br/>
+        • <strong>Deuda</strong>: gastos en <strong>💳 Préstamos / Deuda</strong> (o título <em>«cuota vehículo»</em>).<br/>
+        • <strong>Ahorro / Inv.</strong>: añade un fijo en <strong>📈 Inversiones</strong> o <strong>🎯 Metas</strong> (ETF, pensión, ahorro) o aporta en <em>Metas</em>.
       </div>
       <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
         <div>

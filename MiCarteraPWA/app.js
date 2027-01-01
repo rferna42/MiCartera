@@ -29,7 +29,7 @@
     { id: "c-other-e", name: "Otros gastos", emoji: "•••", color: "#636E72", kind: "expense" },
     { id: "c-salary", name: "Nómina", emoji: "💼", color: "#00B894", kind: "income" },
     { id: "c-free", name: "Freelance", emoji: "💻", color: "#34C759", kind: "income" },
-    { id: "c-inv", name: "Inversiones", emoji: "📈", color: "#0A84FF", kind: "income" },
+    { id: "c-inv", name: "Inversiones", emoji: "📈", color: "#0A84FF", kind: "both" },
     { id: "c-other-i", name: "Otros ingresos", emoji: "➕", color: "#30B0C7", kind: "income" },
     { id: "c-goals", name: "Metas", emoji: "🎯", color: "#0F766E", kind: "both" },
     { id: "c-debt", name: "Préstamos / Deuda", emoji: "💳", color: "#F43F5E", kind: "expense" }
@@ -191,8 +191,12 @@
   if (!Array.isArray(state.banks) || !state.banks.length) {
     state.banks = JSON.parse(JSON.stringify(DEFAULT_BANKS));
   }
-  if (Array.isArray(state.categories) && !state.categories.some((c) => c.id === "c-debt")) {
-    state.categories.push({ id: "c-debt", name: "Préstamos / Deuda", emoji: "💳", color: "#F43F5E", kind: "expense" });
+  if (Array.isArray(state.categories)) {
+    if (!state.categories.some((c) => c.id === "c-debt")) {
+      state.categories.push({ id: "c-debt", name: "Préstamos / Deuda", emoji: "💳", color: "#F43F5E", kind: "expense" });
+    }
+    const invCat = state.categories.find((c) => c.id === "c-inv");
+    if (invCat && invCat.kind !== "both") invCat.kind = "both";
   }
 
   function bankById(id) {
@@ -278,6 +282,8 @@
       if (!s.categories.some((c) => c.id === "c-debt")) {
         s.categories.push({ id: "c-debt", name: "Préstamos / Deuda", emoji: "💳", color: "#F43F5E", kind: "expense" });
       }
+      const invCat = s.categories.find((c) => c.id === "c-inv");
+      if (invCat && invCat.kind !== "both") invCat.kind = "both";
     }
     if (!Array.isArray(s.transactions)) s.transactions = [];
     if (!Array.isArray(s.budgets)) s.budgets = [];
