@@ -82,7 +82,7 @@
       .reduce((s, t) => s + safeNum(t.amount), 0);
 
     // Fondo de emergencia líquido: saldo bancario + balance neto acumulado
-    const netCashflow = allTxs.reduce((s, t) => s + (t.type === "income" ? safeNum(t.amount) : -safeNum(t.amount)), 0);
+    const netCashflow = allTxs.reduce((s, t) => s + (t.type === "income" ? safeNum(t.amount) : (t.type === "expense" ? -safeNum(t.amount) : 0)), 0);
     const bankInit = safeNum((state.savingsAccount || {}).initialBalance, 0);
     const autoLiquid = Math.max(0, bankInit + netCashflow);
 

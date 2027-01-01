@@ -514,10 +514,31 @@
     `;
   }
 
+  function txSignedCashflow(t) {
+    if (t.type === "income") return Number(t.amount) || 0;
+    if (t.type === "expense") return -(Number(t.amount) || 0);
+    return 0;
+  }
+
   function txRowHtml(t) {
-    const cat = catById(t.categoryId);
-    const signed = t.type === "income" ? t.amount : -t.amount;
     const dateStr = new Date(t.date).toLocaleDateString("es-ES", { day: "numeric", month: "short" });
+    if (t.type === "transfer") {
+      const fromB = bankById(t.fromBankId || t.bankId);
+      const toB = bankById(t.toBankId || t.bankId);
+      const inner = `
+        <button data-edit-tx="${t.id}" class="row-btn">
+          <div class="badge" style="background:rgba(99,102,241,0.16); color:#6366F1; font-weight:800;">⇄</div>
+          <div style="flex:1; min-width:0;">
+            <div style="font-size:14px; font-weight:600;" class="truncate">${escapeHtml(t.title || `Traspaso: ${fromB.name} → ${toB.name}`)}</div>
+            <div style="font-size:12px; color:var(--muted);" class="truncate">${escapeHtml(fromB.name)} → ${escapeHtml(toB.name)} · ${dateStr}</div>
+          </div>
+          <div style="font-size:14px; font-weight:700; color:#6366F1; flex-shrink:0;" class="tabular">${fmt(t.amount, false)}</div>
+        </button>
+      `;
+      return swipeWrapHtml(inner, `data-edit-tx="${t.id}"`, `data-delete-tx="${t.id}"`, false);
+    }
+    const cat = catById(t.categoryId);
+    const signed = txSignedCashflow(t);
     const inner = `
       <button data-edit-tx="${t.id}" class="row-btn">
         ${categoryBadge(cat)}
@@ -625,7 +646,7 @@
     const inc = monthTxs.filter((t) => t.type === "income").reduce((a, b) => a + b.amount, 0);
     const exp = monthTxs.filter((t) => t.type === "expense").reduce((a, b) => a + b.amount, 0);
     const net = inc - exp;
-    const totalAll = state.transactions.reduce((a, b) => a + (b.type === "income" ? b.amount : -b.amount), 0);
+    const totalAll = state.transactions.reduce((a, b) => a + txSignedCashflow(b), 0);
     const savingsRate = inc > 0 ? Math.max(0, Math.round(((inc - exp) / inc) * 100)) : 0;
 
     const grouped = {};
@@ -725,9 +746,20 @@
         ${(() => {
           const banks = Array.isArray(state.banks) && state.banks.length ? state.banks : DEFAULT_BANKS;
           const bankTotals = banks.map((b) => {
-            const val = monthTxs
-              .filter((t) => bankById(t.bankId).id === b.id)
-              .reduce((sum, t) => sum + (t.type === "income" ? t.amount : -t.amount), 0);
+            const val = monthTxs.reduce((sum, t) => {
+              const amt = Number(t.amount) || 0;
+              if (t.type === "transfer") {
+                const fromId = bankById(t.fromBankId || t.bankId).id;
+                const toId = bankById(t.toBankId || t.bankId).id;
+                if (fromId === b.id) sum -= amt;
+                if (toId === b.id) sum += amt;
+                return sum;
+              }
+              if (bankById(t.bankId).id === b.id) {
+                return sum + (t.type === "income" ? amt : -amt);
+              }
+              return sum;
+            }, 0);
             return { ...b, net: val };
           });
           const posSum = bankTotals.reduce((s, b) => s + Math.max(0, b.net), 0);
@@ -756,6 +788,7 @@
         })()}
         <div class="hero-actions">
           <button type="button" data-quick-add="1" class="hero-chip">+ Añadir</button>
+          <button type="button" data-quick-transfer="1" class="hero-chip">⇄ Traspaso</button>
           <button type="button" data-goto="salud" class="hero-chip">💚 Salud</button>
           <button type="button" data-goto="goals" class="hero-chip">🎯 Metas</button>
           <button type="button" data-goto="patrimonio" class="hero-chip">📈 Patrim.</button>
@@ -933,6 +966,7 @@
         <button data-tx-type="all" class="chip ${txTypeFilter === "all" ? "active" : ""}">Todos</button>
         <button data-tx-type="expense" class="chip ${txTypeFilter === "expense" ? "active" : ""}" style="${txTypeFilter === "expense" ? `background:${EXPENSE_COLOR}` : ""}">Gastos</button>
         <button data-tx-type="income" class="chip ${txTypeFilter === "income" ? "active" : ""}" style="${txTypeFilter === "income" ? `background:${INCOME_COLOR}` : ""}">Ingresos</button>
+        <button data-tx-type="transfer" class="chip ${txTypeFilter === "transfer" ? "active" : ""}" style="${txTypeFilter === "transfer" ? "background:#6366F1" : ""}">Traspasos</button>
         <select id="tx-cat-filter" class="chip" style="padding:7px 10px;">
           <option value="all" ${txCatFilter === "all" ? "selected" : ""}>Todas las cat.</option>
           ${state.categories.map((c) => `<option value="${c.id}" ${txCatFilter === c.id ? "selected" : ""}>${escapeHtml(c.name)}</option>`).join("")}
@@ -941,7 +975,7 @@
 
       ${dayKeys.length ? dayKeys.map((day) => {
         const items = groups[day];
-        const dayTotal = items.reduce((a, x) => a + (x.type === "income" ? x.amount : -x.amount), 0);
+        const dayTotal = items.reduce((a, x) => a + txSignedCashflow(x), 0);
         const dayLabel = new Date(day + "T12:00:00").toLocaleDateString("es-ES", { weekday: "long", day: "numeric", month: "long" });
         return `
           <div style="display:flex; flex-direction:column; gap:6px;">
@@ -1299,7 +1333,7 @@
 
     const savingsAcc = state.savingsAccount || { name: "Cuenta de ahorro", initialBalance: 0 };
     const savingsInitial = Number(savingsAcc.initialBalance) || 0;
-    const netCashflow = (state.transactions || []).reduce((s, t) => s + (t.type === "income" ? Number(t.amount) : -Number(t.amount)), 0);
+    const netCashflow = (state.transactions || []).reduce((s, t) => s + txSignedCashflow(t), 0);
     const savingsTotal = savingsInitial + netCashflow;
 
     const grandTotal = totalInvested + savingsTotal;
@@ -1522,52 +1556,86 @@
     activeModalSave = null;
   }
 
-  function openTxModal(existingId = null) {
+  function openTxModal(existingId = null, initialType = "expense") {
     const existing = existingId ? state.transactions.find((t) => t.id === existingId) : null;
-    let txType = existing ? existing.type : "expense";
-    let selCat = existing ? existing.categoryId : "c-food";
-    let selBank = existing ? bankById(existing.bankId).id : bankById(null).id;
+    const banks = Array.isArray(state.banks) && state.banks.length ? state.banks : DEFAULT_BANKS;
+    let txType = existing ? existing.type : initialType;
+    let selCat = existing && existing.categoryId ? existing.categoryId : "c-food";
+    let selBank = existing ? bankById(existing.fromBankId || existing.bankId).id : banks[0].id;
+    let selToBank = existing && existing.toBankId
+      ? bankById(existing.toBankId).id
+      : (banks[1] ? banks[1].id : banks[0].id);
     const defDate = existing ? existing.date.slice(0, 10) : new Date().toISOString().slice(0, 10);
+
+    function bankChipList(selectedId, attrName) {
+      return banks.map((b) => `
+        <button type="button" ${attrName}="${b.id}" class="chip" style="${selectedId === b.id ? `background:${b.color}; color:#fff; border-color:transparent;` : ""} display:inline-flex; align-items:center; gap:6px;">
+          <span style="width:7px; height:7px; border-radius:50%; background:${selectedId === b.id ? "#fff" : b.color};"></span>
+          ${escapeHtml(b.name)}
+        </button>
+      `).join("");
+    }
 
     function renderBody() {
       const cats = state.categories.filter((c) => c.kind === "both" || c.kind === txType);
-      if (!cats.find((c) => c.id === selCat) && cats.length) selCat = cats[0].id;
+      if (txType !== "transfer" && !cats.find((c) => c.id === selCat) && cats.length) selCat = cats[0].id;
+      const isTransfer = txType === "transfer";
       return `
-        <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; background:var(--card-alt); padding:4px; border-radius:12px; border:1px solid var(--border);">
-          <button type="button" data-mtype="expense" class="btn" style="padding:8px; background:${txType === "expense" ? "var(--card)" : "transparent"}; color:${txType === "expense" ? EXPENSE_COLOR : "var(--muted)"}">Gasto</button>
-          <button type="button" data-mtype="income" class="btn" style="padding:8px; background:${txType === "income" ? "var(--card)" : "transparent"}; color:${txType === "income" ? INCOME_COLOR : "var(--muted)"}">Ingreso</button>
+        <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:5px; background:var(--card-alt); padding:4px; border-radius:12px; border:1px solid var(--border);">
+          <button type="button" data-mtype="expense" class="btn" style="padding:8px 4px; font-size:12px; background:${txType === "expense" ? "var(--card)" : "transparent"}; color:${txType === "expense" ? EXPENSE_COLOR : "var(--muted)"}">Gasto</button>
+          <button type="button" data-mtype="income" class="btn" style="padding:8px 4px; font-size:12px; background:${txType === "income" ? "var(--card)" : "transparent"}; color:${txType === "income" ? INCOME_COLOR : "var(--muted)"}">Ingreso</button>
+          <button type="button" data-mtype="transfer" class="btn" style="padding:8px 4px; font-size:12px; background:${isTransfer ? "var(--card)" : "transparent"}; color:${isTransfer ? "#6366F1" : "var(--muted)"}">⇄ Traspaso</button>
         </div>
         <div>
           <label style="display:block; font-size:12px; color:var(--muted); margin-bottom:4px;">Importe (${state.currency})</label>
           <input id="m-amount" class="input tabular" type="text" inputmode="decimal" value="${existing ? String(existing.amount).replace(".", ",") : ""}" placeholder="0,00" style="font-size:24px; font-weight:800;" />
         </div>
-        <input id="m-title" class="input" type="text" value="${existing ? escapeHtml(existing.title) : ""}" placeholder="Concepto (ej. Supermercado)" />
+        <input id="m-title" class="input" type="text" value="${existing ? escapeHtml(existing.title) : ""}" placeholder="${isTransfer ? "Concepto opcional (ej. Paso nómina)" : "Concepto (ej. Supermercado)"}" />
         <input id="m-date" class="input" type="date" value="${defDate}" />
         <input id="m-note" class="input" type="text" value="${existing ? escapeHtml(existing.note || "") : ""}" placeholder="Nota opcional" />
-        <div>
-          <div style="font-size:12px; color:var(--muted); margin-bottom:6px;">Banco / Cuenta</div>
-          <div style="display:flex; flex-wrap:wrap; gap:8px;">
-            ${(state.banks || DEFAULT_BANKS).map((b) => `
-              <button type="button" data-mbank="${b.id}" class="chip" style="${selBank === b.id ? `background:${b.color}; color:#fff; border-color:transparent;` : ""} display:inline-flex; align-items:center; gap:6px;">
-                <span style="width:7px; height:7px; border-radius:50%; background:${selBank === b.id ? "#fff" : b.color};"></span>
-                ${escapeHtml(b.name)}
-              </button>
-            `).join("")}
+        ${isTransfer ? `
+          <div style="display:flex; flex-direction:column; gap:10px; padding:12px; border-radius:14px; background:var(--card-alt); border:1px solid var(--border);">
+            <div>
+              <div style="font-size:12px; color:var(--muted); margin-bottom:6px; font-weight:600;">Desde banco (sale dinero)</div>
+              <div style="display:flex; flex-wrap:wrap; gap:8px;">${bankChipList(selBank, "data-mbank")}</div>
+            </div>
+            <div>
+              <div style="font-size:12px; color:var(--muted); margin-bottom:6px; font-weight:600;">Hacia banco (entra dinero)</div>
+              <div style="display:flex; flex-wrap:wrap; gap:8px;">${bankChipList(selToBank, "data-mtobank")}</div>
+            </div>
+            <div style="font-size:11.5px; color:var(--muted);">No afecta al total de ingresos ni gastos; solo mueve el saldo entre tus bancos.</div>
           </div>
-        </div>
-        <div>
-          <div style="font-size:12px; color:var(--muted); margin-bottom:6px;">Categoría</div>
-          <div class="cat-grid">
-            ${cats.map((c) => `
-              <button type="button" data-mcat="${c.id}" class="cat-tile" style="border-color:${selCat === c.id ? c.color : "var(--border)"}; background:${selCat === c.id ? c.color + "1A" : "var(--card-alt)"}">
-                <span style="font-size:18px;">${escapeHtml(c.emoji)}</span>
-                <span style="font-size:12px; font-weight:600; width:100%; text-align:center;" class="truncate">${escapeHtml(c.name)}</span>
-              </button>
-            `).join("")}
+        ` : `
+          <div>
+            <div style="font-size:12px; color:var(--muted); margin-bottom:6px;">Banco / Cuenta</div>
+            <div style="display:flex; flex-wrap:wrap; gap:8px;">${bankChipList(selBank, "data-mbank")}</div>
           </div>
-        </div>
+          <div>
+            <div style="font-size:12px; color:var(--muted); margin-bottom:6px;">Categoría</div>
+            <div class="cat-grid">
+              ${cats.map((c) => `
+                <button type="button" data-mcat="${c.id}" class="cat-tile" style="border-color:${selCat === c.id ? c.color : "var(--border)"}; background:${selCat === c.id ? c.color + "1A" : "var(--card-alt)"}">
+                  <span style="font-size:18px;">${escapeHtml(c.emoji)}</span>
+                  <span style="font-size:12px; font-weight:600; width:100%; text-align:center;" class="truncate">${escapeHtml(c.name)}</span>
+                </button>
+              `).join("")}
+            </div>
+          </div>
+        `}
         ${existing ? `<button type="button" id="m-delete" class="btn btn-danger">Eliminar movimiento</button>` : ""}
       `;
+    }
+
+    function updateChipGroup(body, attr, activeId) {
+      body.querySelectorAll(`[${attr}]`).forEach((b) => {
+        const bk = bankById(b.getAttribute(attr));
+        const active = activeId === bk.id;
+        b.style.background = active ? bk.color : "";
+        b.style.color = active ? "#fff" : "";
+        b.style.borderColor = active ? "transparent" : "";
+        const dot = b.querySelector("span");
+        if (dot) dot.style.background = active ? "#fff" : bk.color;
+      });
     }
 
     function wire() {
@@ -1578,6 +1646,9 @@
         const dt = document.getElementById("m-date").value;
         const nt = document.getElementById("m-note").value;
         txType = btn.dataset.mtype;
+        if (txType === "transfer" && selToBank === selBank && banks.length > 1) {
+          selToBank = banks.find((b) => b.id !== selBank).id;
+        }
         body.innerHTML = renderBody();
         document.getElementById("m-amount").value = amt;
         document.getElementById("m-title").value = ttl;
@@ -1587,15 +1658,11 @@
       }));
       body.querySelectorAll("[data-mbank]").forEach((btn) => (btn.onclick = () => {
         selBank = btn.dataset.mbank;
-        body.querySelectorAll("[data-mbank]").forEach((b) => {
-          const bk = bankById(b.dataset.mbank);
-          const active = selBank === bk.id;
-          b.style.background = active ? bk.color : "";
-          b.style.color = active ? "#fff" : "";
-          b.style.borderColor = active ? "transparent" : "";
-          const dot = b.querySelector("span");
-          if (dot) dot.style.background = active ? "#fff" : bk.color;
-        });
+        updateChipGroup(body, "data-mbank", selBank);
+      }));
+      body.querySelectorAll("[data-mtobank]").forEach((btn) => (btn.onclick = () => {
+        selToBank = btn.dataset.mtobank;
+        updateChipGroup(body, "data-mtobank", selToBank);
       }));
       body.querySelectorAll("[data-mcat]").forEach((btn) => (btn.onclick = () => {
         selCat = btn.dataset.mcat;
@@ -1612,13 +1679,40 @@
       };
     }
 
-    openModal(existing ? "Editar movimiento" : "Nuevo movimiento", renderBody(), () => {
+    openModal(existing ? "Editar movimiento" : (initialType === "transfer" ? "Traspaso entre bancos" : "Nuevo movimiento"), renderBody(), () => {
       const amt = parseAmt(document.getElementById("m-amount").value);
-      const title = document.getElementById("m-title").value.trim();
+      let title = document.getElementById("m-title").value.trim();
       const dateVal = document.getElementById("m-date").value;
       const note = document.getElementById("m-note").value.trim();
-      if (!Number.isFinite(amt) || amt <= 0 || !title) { showToast("Introduce un importe válido y un concepto"); return; }
+      if (!Number.isFinite(amt) || amt <= 0) { showToast("Introduce un importe válido"); return; }
+
       const iso = new Date(dateVal + "T12:00:00").toISOString();
+
+      if (txType === "transfer") {
+        if (banks.length < 2) {
+          showToast("Añade al menos 2 bancos en Ajustes para hacer traspasos");
+          return;
+        }
+        if (selBank === selToBank) {
+          showToast("Elige dos bancos distintos");
+          return;
+        }
+        const fromB = bankById(selBank);
+        const toB = bankById(selToBank);
+        if (!title) title = `Traspaso: ${fromB.name} → ${toB.name}`;
+        const data = { title, amount: amt, type: "transfer", date: iso, fromBankId: selBank, toBankId: selToBank, bankId: selBank, note };
+        if (existing) {
+          Object.assign(existing, data);
+          showToast("Traspaso actualizado");
+        } else {
+          state.transactions.push({ id: uid("tx"), ...data, createdAt: new Date().toISOString() });
+          showToast("Traspaso registrado");
+        }
+        saveState(); closeModal(); render();
+        return;
+      }
+
+      if (!title) { showToast("Introduce un concepto"); return; }
       if (existing) {
         Object.assign(existing, { title, amount: amt, type: txType, date: iso, categoryId: selCat, bankId: selBank, note });
         showToast("Movimiento actualizado");
@@ -1958,7 +2052,7 @@
         const cat = catById(t.categoryId).name;
         const cells = [
           t.date.slice(0, 10),
-          t.type === "income" ? "Ingreso" : "Gasto",
+          t.type === "income" ? "Ingreso" : (t.type === "transfer" ? "Traspaso" : "Gasto"),
           t.title,
           cat,
           t.amount.toFixed(2),
@@ -2028,6 +2122,7 @@
         continue;
       }
 
+      if (typeStr.startsWith("tras") || typeStr === "transfer") { skipped++; continue; }
       const type = typeStr.startsWith("ing") || typeStr === "income" ? "income" : "expense";
       const key = `${dateStr}|${type}|${title.toLowerCase()}|${amount.toFixed(2)}`;
       if (existingKeys.has(key)) {
@@ -2171,6 +2266,8 @@
       const fallbackId = remaining[0].id;
       (state.transactions || []).forEach((t) => {
         if (t.bankId === id) t.bankId = fallbackId;
+        if (t.fromBankId === id) t.fromBankId = fallbackId;
+        if (t.toBankId === id) t.toBankId = fallbackId;
       });
       state.banks = remaining;
       saveState();
@@ -2355,6 +2452,7 @@
     root.querySelectorAll("[data-open-settings]").forEach((btn) => (btn.onclick = () => openSettingsModal()));
     root.querySelectorAll("[data-open-banks]").forEach((btn) => (btn.onclick = () => openBanksModal()));
     root.querySelectorAll("[data-quick-add]").forEach((btn) => (btn.onclick = () => openTxModal()));
+    root.querySelectorAll("[data-quick-transfer]").forEach((btn) => (btn.onclick = () => openTxModal(null, "transfer")));
     root.querySelectorAll("[data-goto]").forEach((btn) => (btn.onclick = () => {
       currentTab = btn.dataset.goto;
       selectedGoalId = null;
@@ -2590,7 +2688,7 @@
 
   function openSavingsAccountModal() {
     const acc = state.savingsAccount || { name: "Cuenta de ahorro", initialBalance: 0 };
-    const netCashflow = (state.transactions || []).reduce((s, t) => s + (t.type === "income" ? Number(t.amount) : -Number(t.amount)), 0);
+    const netCashflow = (state.transactions || []).reduce((s, t) => s + txSignedCashflow(t), 0);
     const html = `
       <div>
         <label style="display:block; font-size:12px; color:var(--muted); margin-bottom:4px;">Nombre de la cuenta</label>
