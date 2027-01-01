@@ -33,29 +33,35 @@
     return Number.isFinite(n) ? n : null;
   }
 
+  function matchesAnyKeyword(text, keywords) {
+    const s = String(text || "").toLowerCase();
+    if (!s) return false;
+    return keywords.some((k) => {
+      if (k.length <= 4) {
+        const escaped = k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        return new RegExp(`(^|[^a-z0-9áéíóúüñ])${escaped}($|[^a-z0-9áéíóúüñ])`, "i").test(s);
+      }
+      return s.includes(k);
+    });
+  }
+
   function isDebtItem(item, cat) {
     if (cat && DEBT_CATEGORY_IDS.has(cat.id)) return true;
-    const catName = String((cat && cat.name) || "").toLowerCase();
-    if (DEBT_CAT_NAMES.some((k) => catName.includes(k))) return true;
-    const title = String((item && item.title) || "").toLowerCase();
-    return DEBT_TITLE_KEYWORDS.some((k) => title.includes(k));
+    if (matchesAnyKeyword(cat && cat.name, DEBT_CAT_NAMES)) return true;
+    return matchesAnyKeyword(item && item.title, DEBT_TITLE_KEYWORDS);
   }
 
   function isSavingsInvItem(item, cat) {
     if (cat && SAVINGS_CATEGORY_IDS.has(cat.id)) return true;
-    const catName = String((cat && cat.name) || "").toLowerCase();
-    if (SAVINGS_CAT_NAMES.some((k) => catName.includes(k))) return true;
-    const title = String((item && item.title) || "").toLowerCase();
-    return SAVINGS_TITLE_KEYWORDS.some((k) => title.includes(k));
+    if (matchesAnyKeyword(cat && cat.name, SAVINGS_CAT_NAMES)) return true;
+    return matchesAnyKeyword(item && item.title, SAVINGS_TITLE_KEYWORDS);
   }
 
   function isEssentialItem(item, cat) {
     if (isDebtItem(item, cat) || isSavingsInvItem(item, cat)) return false;
     if (cat && ESSENTIAL_CATEGORY_IDS.has(cat.id)) return true;
-    const catName = String((cat && cat.name) || "").toLowerCase();
-    if (ESSENTIAL_NAMES.some((k) => catName.includes(k))) return true;
-    const title = String((item && item.title) || "").toLowerCase();
-    return ESSENTIAL_TITLE_KEYWORDS.some((k) => title.includes(k));
+    if (matchesAnyKeyword(cat && cat.name, ESSENTIAL_NAMES)) return true;
+    return matchesAnyKeyword(item && item.title, ESSENTIAL_TITLE_KEYWORDS);
   }
 
   function findHistoricalInvested12mAgo(assets) {
@@ -77,6 +83,14 @@
     return hasAnyOld ? total : null;
   }
 
+  function esc(str) {
+    return String(str || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
   /**
    * 1. DATA MODEL: Derives financial health inputs from MiCartera state,
    *    respecting any user-configured overrides in `state.healthConfig`.
@@ -85,27 +99,46 @@
     const { isSameMonth, catById, monthlyFactor } = helpers;
     const monthTxs = (state.transactions || []).filter((t) => isSameMonth(t.date, selectedMonth));
     const allTxs = state.transactions || [];
-    const recurring = (state.recurring || []).filter((r) => r.active);
+    const recurring = (state.recurring || []).filter((r) => r.active !== false);
     const assets = state.assets || [];
 
+    const toRecLine = (r) => {
+      const cat = catById(r.categoryId);
+      return {
+        title: r.title || "Sin título",
+        source: "Fijo",
+        catName: cat ? cat.name : "Sin cat.",
+        amount: safeNum(r.amount) * monthlyFactor(r.frequency)
+      };
+    };
+    const toTxLine = (t) => {
+      const cat = catById(t.categoryId);
+      return {
+        title: t.title || "Sin título",
+        source: "Movim.",
+        catName: cat ? cat.name : "Sin cat.",
+        amount: safeNum(t.amount)
+      };
+    };
+
     // Ingresos netos mensuales: prioridad a ingresos recurrentes activos en Fijos
-    let autoIncome = recurring
-      .filter((r) => r.type === "income")
-      .reduce((s, r) => s + safeNum(r.amount) * monthlyFactor(r.frequency), 0);
+    const recIncomeItems = recurring.filter((r) => r.type === "income");
+    let incomeLines = recIncomeItems.map(toRecLine);
+    let autoIncome = incomeLines.reduce((s, x) => s + x.amount, 0);
     if (autoIncome <= 0) {
-      autoIncome = monthTxs
-        .filter((t) => t.type === "income")
-        .reduce((s, t) => s + safeNum(t.amount), 0);
+      incomeLines = monthTxs.filter((t) => t.type === "income").map(toTxLine);
+      autoIncome = incomeLines.reduce((s, x) => s + x.amount, 0);
     }
 
     // Cuotas de deuda mensual: prioridad a Fijos (categoría "Préstamos / Deuda" o palabras clave)
-    let autoDebtMonthly = recurring
-      .filter((r) => r.type === "expense" && isDebtItem(r, catById(r.categoryId)))
-      .reduce((s, r) => s + safeNum(r.amount) * monthlyFactor(r.frequency), 0);
+    const recDebtItems = recurring.filter((r) => r.type === "expense" && isDebtItem(r, catById(r.categoryId)));
+    let debtLines = recDebtItems.map(toRecLine);
+    let autoDebtMonthly = debtLines.reduce((s, x) => s + x.amount, 0);
     if (autoDebtMonthly <= 0) {
-      autoDebtMonthly = monthTxs
+      debtLines = monthTxs
         .filter((t) => t.type === "expense" && isDebtItem(t, catById(t.categoryId)))
-        .reduce((s, t) => s + safeNum(t.amount), 0);
+        .map(toTxLine);
+      autoDebtMonthly = debtLines.reduce((s, x) => s + x.amount, 0);
     }
 
     // Gastos fijos esenciales: suma todos los fijos esenciales activos (alquiler, parking, suministros...)
@@ -114,15 +147,13 @@
       (r) => r.type === "expense" && isEssentialItem(r, catById(r.categoryId))
     );
     const recEssentialCatIds = new Set(recEssentialItems.map((r) => r.categoryId));
-    let autoEssentials = recEssentialItems
-      .reduce((s, r) => s + safeNum(r.amount) * monthlyFactor(r.frequency), 0);
-    autoEssentials += monthTxs
-      .filter((t) => {
-        if (t.type !== "expense") return false;
-        if (recEssentialCatIds.has(t.categoryId)) return false;
-        return isEssentialItem(t, catById(t.categoryId));
-      })
-      .reduce((s, t) => s + safeNum(t.amount), 0);
+    const txEssentialItems = monthTxs.filter((t) => {
+      if (t.type !== "expense") return false;
+      if (recEssentialCatIds.has(t.categoryId)) return false;
+      return isEssentialItem(t, catById(t.categoryId));
+    });
+    const essentialLines = [...recEssentialItems.map(toRecLine), ...txEssentialItems.map(toTxLine)];
+    const autoEssentials = essentialLines.reduce((s, x) => s + x.amount, 0);
 
     // Ahorro / inversión mensual: fijos activos de ahorro/ETF/pensión/metas
     // + movimientos del mes en categorías de ahorro/inversión/metas sin fijo en esa categoría
@@ -130,15 +161,19 @@
       (r) => r.type === "expense" && isSavingsInvItem(r, catById(r.categoryId))
     );
     const recSavingsCatIds = new Set(recSavingsItems.map((r) => r.categoryId));
-    let autoSavingsInv = recSavingsItems
-      .reduce((s, r) => s + safeNum(r.amount) * monthlyFactor(r.frequency), 0);
-    autoSavingsInv += monthTxs
-      .filter((t) => {
-        if (t.type !== "expense") return false;
-        if (recSavingsCatIds.has(t.categoryId)) return false;
-        return isSavingsInvItem(t, catById(t.categoryId));
-      })
-      .reduce((s, t) => s + safeNum(t.amount), 0);
+    const txSavingsItems = monthTxs.filter((t) => {
+      if (t.type !== "expense") return false;
+      if (recSavingsCatIds.has(t.categoryId)) return false;
+      return isSavingsInvItem(t, catById(t.categoryId));
+    });
+    const savingsLines = [...recSavingsItems.map(toRecLine), ...txSavingsItems.map(toTxLine)];
+    const autoSavingsInv = savingsLines.reduce((s, x) => s + x.amount, 0);
+
+    // Otros gastos fijos activos NO clasificados como esenciales, deuda ni ahorro (ej. Netflix, Spotify...)
+    const matchedRecSet = new Set([...recDebtItems, ...recEssentialItems, ...recSavingsItems]);
+    const otherFixedLines = recurring
+      .filter((r) => r.type === "expense" && !matchedRecSet.has(r))
+      .map(toRecLine);
 
     // Fondo de emergencia líquido: saldo bancario + balance neto acumulado
     const netCashflow = allTxs.reduce((s, t) => s + (t.type === "income" ? safeNum(t.amount) : (t.type === "expense" ? -safeNum(t.amount) : 0)), 0);
@@ -169,6 +204,8 @@
       return ov !== null ? ov : autoValues[key];
     };
 
+    const isOverridden = (key) => safeOptionalNum(cfg[key]) !== null;
+
     const inputs = {
       ingresosNetosMensuales: Math.max(0, pick("ingresosNetosMensuales")),
       gastosFijosEsenciales: Math.max(0, pick("gastosFijosEsenciales")),
@@ -183,6 +220,19 @@
     return {
       inputs,
       autoValues,
+      breakdown: {
+        income: incomeLines,
+        essentials: essentialLines,
+        debt: debtLines,
+        savings: savingsLines,
+        otherFixed: otherFixedLines,
+        overrides: {
+          income: isOverridden("ingresosNetosMensuales"),
+          essentials: isOverridden("gastosFijosEsenciales"),
+          debt: isOverridden("cuotasDeudaMensual"),
+          savings: isOverridden("ahorroInversionMensual")
+        }
+      },
       hasOverrides: Object.keys(cfg).some((k) => safeOptionalNum(cfg[k]) !== null)
     };
   }
@@ -465,6 +515,66 @@
             : `Tus compromisos y ahorro superan tus ingresos en <strong class="tabular" style="color:${EXPENSE_COLOR};">${fmt(Math.abs(freeCashFlow))}/mes</strong>.`}
         </div>
       </div>
+
+      ${(() => {
+        const bd = derived.breakdown;
+        const section = (label, lines, isManual, manualVal) => {
+          const badge = isManual
+            ? `<span style="padding:2px 7px; border-radius:999px; font-size:10.5px; font-weight:700; background:rgba(245,158,11,0.16); color:${WARNING_COLOR};">Manual: ${fmtCompact(manualVal)}</span>`
+            : `<span style="font-size:11px; color:var(--muted);">${lines.length} concepto${lines.length === 1 ? "" : "s"}</span>`;
+          const rows = lines.length
+            ? lines.map((x) => `
+              <div style="display:flex; justify-content:space-between; gap:8px; font-size:12px; padding:3px 0;">
+                <span style="min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${esc(x.title)} <span style="color:var(--muted); font-size:11px;">(${esc(x.source)} · ${esc(x.catName)})</span></span>
+                <span class="tabular" style="font-weight:700; flex-shrink:0;">${fmtCompact(x.amount)}</span>
+              </div>
+            `).join("")
+            : `<div style="font-size:11.5px; color:var(--muted);">Ninguno detectado automáticamente.</div>`;
+          return `
+            <div style="padding-top:8px; border-top:1px solid var(--border);">
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:4px;">
+                <strong style="font-size:12.5px;">${label}</strong>
+                ${badge}
+              </div>
+              ${rows}
+            </div>
+          `;
+        };
+        const otherHtml = bd.otherFixed.length ? `
+          <div style="padding-top:8px; border-top:1px solid var(--border);">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:4px;">
+              <strong style="font-size:12.5px; color:var(--muted);">Otros fijos no esenciales (no sumados)</strong>
+              <span style="font-size:11px; color:var(--muted);">${bd.otherFixed.length}</span>
+            </div>
+            ${bd.otherFixed.map((x) => `
+              <div style="display:flex; justify-content:space-between; gap:8px; font-size:12px; padding:3px 0; color:var(--muted);">
+                <span style="min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${esc(x.title)} <span style="font-size:11px;">(${esc(x.catName)})</span></span>
+                <span class="tabular" style="flex-shrink:0;">${fmtCompact(x.amount)}</span>
+              </div>
+            `).join("")}
+          </div>
+        ` : "";
+        return `
+          <details class="card" ${derived.hasOverrides ? "open" : ""} style="padding:12px 14px;">
+            <summary style="cursor:pointer; font-size:13px; font-weight:700; display:flex; align-items:center; justify-content:space-between; list-style:none;">
+              <span>🔎 De dónde salen los datos</span>
+              <span style="font-size:11.5px; font-weight:600; color:var(--muted);">${derived.hasOverrides ? "⚠️ Hay valores manuales" : "Automático (Fijos)"}</span>
+            </summary>
+            <div style="display:flex; flex-direction:column; gap:8px; margin-top:8px;">
+              ${derived.hasOverrides ? `
+                <div style="font-size:11.5px; background:rgba(245,158,11,0.12); border:1px solid rgba(245,158,11,0.35); border-radius:10px; padding:8px 10px; color:var(--text);">
+                  Tienes valores guardados manualmente en el simulador. Pulsa <strong>«↺ Usar datos reales»</strong> arriba para que todo se calcule automáticamente desde <strong>Fijos</strong>.
+                </div>
+              ` : ""}
+              ${section("Ingresos netos", bd.income, bd.overrides.income, inputs.income)}
+              ${section("Gastos fijos esenciales", bd.essentials, bd.overrides.essentials, inputs.essentials)}
+              ${section("Cuotas de deuda", bd.debt, bd.overrides.debt, inputs.debtMonthly)}
+              ${section("Ahorro / Inversión", bd.savings, bd.overrides.savings, inputs.savingsInv)}
+              ${otherHtml}
+            </div>
+          </details>
+        `;
+      })()}
 
       <!-- 5 Indicadores -->
       ${renderIndicatorCard({
