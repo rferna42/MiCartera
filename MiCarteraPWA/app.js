@@ -541,13 +541,21 @@
     const timeWord = hour >= 6 && hour < 13 ? "Buenos días" : (hour >= 13 && hour < 21 ? "Hola" : "Buenas noches");
     const headline = name ? `¡${timeWord}, ${escapeHtml(name)}!` : `¡${timeWord}!`;
     return `
-      <button type="button" data-open-settings="1" style="width:100%; border:0; background:transparent; color:inherit; padding:2px 2px 0; display:flex; align-items:center; gap:12px; text-align:left; cursor:pointer;">
-        ${avatarCircleHtml(46)}
-        <div style="flex:1; min-width:0;">
-          <div style="font-size:18px; font-weight:800; letter-spacing:-0.02em; line-height:1.15;" class="truncate">${headline}</div>
-          <div style="font-size:12px; color:var(--muted); margin-top:2px;">Así van tus finanzas · <span style="color:var(--accent); font-weight:600;">Editar perfil</span></div>
-        </div>
-      </button>
+      <header class="resumen-header">
+        <button type="button" data-open-settings="1" style="flex:1; min-width:0; border:0; background:transparent; color:inherit; padding:0; display:flex; align-items:center; gap:12px; text-align:left; cursor:pointer;">
+          ${avatarCircleHtml(46)}
+          <div style="flex:1; min-width:0;">
+            <div class="resumen-header-brand">
+              <img src="./icons/icon-192.png?v=19" alt="" style="width:14px; height:14px; border-radius:4px; display:block;" />
+              <span>MiCartera</span>
+            </div>
+            <div style="font-size:19px; font-weight:800; letter-spacing:-0.02em; line-height:1.18; margin-top:1px;" class="truncate">${headline}</div>
+          </div>
+        </button>
+        <button type="button" data-open-settings="1" class="circle-btn" aria-label="Ajustes" title="Ajustes" style="flex-shrink:0;">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        </button>
+      </header>
     `;
   }
 
@@ -1433,11 +1441,29 @@
     saveBtn.textContent = saveLabel;
     saveBtn.classList.toggle("hidden", !onSave);
     activeModalSave = onSave;
-    document.getElementById("modal-root").classList.remove("hidden");
+    const modalRoot = document.getElementById("modal-root");
+    const modalSheet = document.getElementById("modal-sheet");
+    if (modalSheet) {
+      modalSheet.classList.remove("dragging");
+      modalSheet.style.transform = "";
+    }
+    if (modalRoot) {
+      modalRoot.style.backgroundColor = "";
+      modalRoot.classList.remove("hidden");
+    }
   }
 
   function closeModal() {
-    document.getElementById("modal-root").classList.add("hidden");
+    const modalRoot = document.getElementById("modal-root");
+    const modalSheet = document.getElementById("modal-sheet");
+    if (modalSheet) {
+      modalSheet.classList.remove("dragging");
+      modalSheet.style.transform = "";
+    }
+    if (modalRoot) {
+      modalRoot.style.backgroundColor = "";
+      modalRoot.classList.add("hidden");
+    }
     activeModalSave = null;
   }
 
@@ -2647,6 +2673,108 @@
     });
   }
 
+  function initModalSwipeToClose() {
+    const modalRoot = document.getElementById("modal-root");
+    const modalSheet = document.getElementById("modal-sheet");
+    const modalBody = document.getElementById("modal-body");
+    if (!modalRoot || !modalSheet || !modalBody) return;
+
+    let startY = 0;
+    let startTime = 0;
+    let currentDy = 0;
+    let dragging = false;
+    let fromBody = false;
+
+    function canStart(target) {
+      if (target.closest("input, select, textarea, button")) return false;
+      if (target.closest(".modal-grabber-wrap, .modal-header")) {
+        fromBody = false;
+        return true;
+      }
+      if (target.closest(".modal-body") && modalBody.scrollTop <= 0) {
+        fromBody = true;
+        return true;
+      }
+      return false;
+    }
+
+    function onStart(clientY, target) {
+      if (!canStart(target)) return;
+      startY = clientY;
+      startTime = Date.now();
+      currentDy = 0;
+      dragging = true;
+    }
+
+    function onMove(clientY, e) {
+      if (!dragging) return;
+      const dy = clientY - startY;
+      if (dy <= 0) {
+        if (fromBody) {
+          dragging = false;
+          modalSheet.classList.remove("dragging");
+          modalSheet.style.transform = "";
+          modalRoot.style.backgroundColor = "";
+        }
+        return;
+      }
+      if (fromBody && modalBody.scrollTop > 0) {
+        dragging = false;
+        modalSheet.classList.remove("dragging");
+        modalSheet.style.transform = "";
+        modalRoot.style.backgroundColor = "";
+        return;
+      }
+      if (e && e.cancelable) e.preventDefault();
+      currentDy = dy;
+      modalSheet.classList.add("dragging");
+      modalSheet.style.transform = `translate3d(0, ${dy}px, 0)`;
+      const fade = Math.max(0.12, 0.48 - dy / 520);
+      modalRoot.style.backgroundColor = `rgba(0, 0, 0, ${fade.toFixed(3)})`;
+    }
+
+    function onEnd() {
+      if (!dragging) return;
+      dragging = false;
+      modalSheet.classList.remove("dragging");
+      const elapsed = Math.max(1, Date.now() - startTime);
+      const velocity = currentDy / elapsed;
+      if (currentDy > 95 || (currentDy > 50 && velocity > 0.35)) {
+        closeModal();
+      } else {
+        modalSheet.style.transform = "";
+        modalRoot.style.backgroundColor = "";
+      }
+      currentDy = 0;
+    }
+
+    modalSheet.addEventListener("touchstart", (e) => {
+      if (e.touches.length !== 1) return;
+      onStart(e.touches[0].clientY, e.target);
+    }, { passive: true });
+    modalSheet.addEventListener("touchmove", (e) => {
+      if (e.touches.length !== 1) return;
+      onMove(e.touches[0].clientY, e);
+    }, { passive: false });
+    modalSheet.addEventListener("touchend", onEnd);
+    modalSheet.addEventListener("touchcancel", onEnd);
+
+    modalSheet.addEventListener("mousedown", (e) => {
+      if (e.button !== 0) return;
+      onStart(e.clientY, e.target);
+      if (!dragging) return;
+      const moveFn = (ev) => onMove(ev.clientY, ev);
+      const upFn = () => {
+        onEnd();
+        window.removeEventListener("mousemove", moveFn);
+        window.removeEventListener("mouseup", upFn);
+      };
+      window.addEventListener("mousemove", moveFn);
+      window.addEventListener("mouseup", upFn);
+    });
+  }
+
+  initModalSwipeToClose();
   render();
   initFirebaseSync();
 })();
