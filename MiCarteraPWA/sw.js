@@ -1,4 +1,4 @@
-const CACHE_NAME = "micartera-pwa-v18";
+const CACHE_NAME = "micartera-pwa-v19";
 const ASSETS = [
   "./",
   "./index.html",
@@ -7,9 +7,9 @@ const ASSETS = [
   "./salud-financiera.js?v=14",
   "./app.js?v=18",
   "./manifest.webmanifest",
-  "./icons/icon-192.png",
-  "./icons/icon-512.png",
-  "./icons/apple-touch-icon.png"
+  "./icons/icon-192.png?v=19",
+  "./icons/icon-512.png?v=19",
+  "./icons/apple-touch-icon.png?v=19"
 ];
 
 self.addEventListener("install", (event) => {
