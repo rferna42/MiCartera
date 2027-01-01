@@ -34,6 +34,11 @@
     { id: "c-goals", name: "Metas", emoji: "🎯", color: "#0F766E", kind: "both" }
   ];
 
+  const DEFAULT_BANKS = [
+    { id: "bank-a", name: "Banco A", color: "#0D9488" },
+    { id: "bank-b", name: "Banco B", color: "#6366F1" }
+  ];
+
   function uid(prefix = "id") {
     return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
   }
@@ -182,6 +187,14 @@
   if (!Array.isArray(state.assets)) {
     state.assets = buildDefaultAssets();
   }
+  if (!Array.isArray(state.banks) || !state.banks.length) {
+    state.banks = JSON.parse(JSON.stringify(DEFAULT_BANKS));
+  }
+
+  function bankById(id) {
+    const list = Array.isArray(state.banks) && state.banks.length ? state.banks : DEFAULT_BANKS;
+    return list.find((b) => b.id === id) || list[0];
+  }
 
   function getMonthStartDay() {
     const d = Number(state.monthStartDay);
@@ -270,6 +283,9 @@
     }
     if (!s.userProfile || typeof s.userProfile !== "object") {
       s.userProfile = { name: "", avatarDataUrl: "" };
+    }
+    if (!Array.isArray(s.banks) || !s.banks.length) {
+      s.banks = JSON.parse(JSON.stringify(DEFAULT_BANKS));
     }
     return s;
   }
@@ -507,7 +523,7 @@
         ${categoryBadge(cat)}
         <div style="flex:1; min-width:0;">
           <div style="font-size:14px; font-weight:600;" class="truncate">${escapeHtml(t.title)}</div>
-          <div style="font-size:12px; color:var(--muted);" class="truncate">${escapeHtml(cat.name)} · ${dateStr}</div>
+          <div style="font-size:12px; color:var(--muted);" class="truncate">${escapeHtml(cat.name)}${state.banks && state.banks.length > 1 ? ` · ${escapeHtml(bankById(t.bankId).name)}` : ""} · ${dateStr}</div>
         </div>
         <div style="font-size:14px; font-weight:700; color:${t.type === "income" ? INCOME_COLOR : "var(--text)"}; flex-shrink:0;" class="tabular">${fmt(signed, true)}</div>
       </button>
@@ -706,6 +722,38 @@
           </div>
           ${inc > 0 ? `<div class="savings-pill">Ahorro<strong>${savingsRate}%</strong></div>` : ""}
         </div>
+        ${(() => {
+          const banks = Array.isArray(state.banks) && state.banks.length ? state.banks : DEFAULT_BANKS;
+          const bankTotals = banks.map((b) => {
+            const val = monthTxs
+              .filter((t) => bankById(t.bankId).id === b.id)
+              .reduce((sum, t) => sum + (t.type === "income" ? t.amount : -t.amount), 0);
+            return { ...b, net: val };
+          });
+          const posSum = bankTotals.reduce((s, b) => s + Math.max(0, b.net), 0);
+          return `
+            <div style="position:relative; z-index:1; display:flex; flex-direction:column; gap:8px; padding-top:8px; border-top:1px solid rgba(255,255,255,0.18);">
+              <div style="display:grid; grid-template-columns:repeat(${Math.min(bankTotals.length, 3)}, minmax(0, 1fr)); gap:8px;">
+                ${bankTotals.map((b) => `
+                  <button type="button" data-open-banks="1" style="border:1px solid rgba(255,255,255,0.2); background:rgba(255,255,255,0.14); color:#fff; border-radius:12px; padding:7px 9px; text-align:left; cursor:pointer; min-width:0;">
+                    <div style="display:flex; align-items:center; gap:5px; font-size:11px; opacity:.88;">
+                      <span style="width:7px; height:7px; border-radius:50%; background:${b.color}; flex-shrink:0; border:1px solid rgba(255,255,255,0.6);"></span>
+                      <span class="truncate">${escapeHtml(b.name)}</span>
+                    </div>
+                    <div class="tabular truncate" style="font-size:13px; font-weight:800; margin-top:2px;">${fmt(b.net, true)}</div>
+                  </button>
+                `).join("")}
+              </div>
+              ${posSum > 0 && bankTotals.length > 1 ? `
+                <div style="display:flex; height:5px; border-radius:999px; overflow:hidden; background:rgba(255,255,255,0.18); gap:2px;">
+                  ${bankTotals.filter((b) => b.net > 0).map((b) => `
+                    <div style="flex:${(b.net / posSum).toFixed(4)}; background:${b.color}; border-radius:999px;"></div>
+                  `).join("")}
+                </div>
+              ` : ""}
+            </div>
+          `;
+        })()}
         <div class="hero-actions">
           <button type="button" data-quick-add="1" class="hero-chip">+ Añadir</button>
           <button type="button" data-goto="salud" class="hero-chip">💚 Salud</button>
@@ -1478,6 +1526,7 @@
     const existing = existingId ? state.transactions.find((t) => t.id === existingId) : null;
     let txType = existing ? existing.type : "expense";
     let selCat = existing ? existing.categoryId : "c-food";
+    let selBank = existing ? bankById(existing.bankId).id : bankById(null).id;
     const defDate = existing ? existing.date.slice(0, 10) : new Date().toISOString().slice(0, 10);
 
     function renderBody() {
@@ -1495,6 +1544,17 @@
         <input id="m-title" class="input" type="text" value="${existing ? escapeHtml(existing.title) : ""}" placeholder="Concepto (ej. Supermercado)" />
         <input id="m-date" class="input" type="date" value="${defDate}" />
         <input id="m-note" class="input" type="text" value="${existing ? escapeHtml(existing.note || "") : ""}" placeholder="Nota opcional" />
+        <div>
+          <div style="font-size:12px; color:var(--muted); margin-bottom:6px;">Banco / Cuenta</div>
+          <div style="display:flex; flex-wrap:wrap; gap:8px;">
+            ${(state.banks || DEFAULT_BANKS).map((b) => `
+              <button type="button" data-mbank="${b.id}" class="chip" style="${selBank === b.id ? `background:${b.color}; color:#fff; border-color:transparent;` : ""} display:inline-flex; align-items:center; gap:6px;">
+                <span style="width:7px; height:7px; border-radius:50%; background:${selBank === b.id ? "#fff" : b.color};"></span>
+                ${escapeHtml(b.name)}
+              </button>
+            `).join("")}
+          </div>
+        </div>
         <div>
           <div style="font-size:12px; color:var(--muted); margin-bottom:6px;">Categoría</div>
           <div class="cat-grid">
@@ -1525,6 +1585,18 @@
         document.getElementById("m-note").value = nt;
         wire();
       }));
+      body.querySelectorAll("[data-mbank]").forEach((btn) => (btn.onclick = () => {
+        selBank = btn.dataset.mbank;
+        body.querySelectorAll("[data-mbank]").forEach((b) => {
+          const bk = bankById(b.dataset.mbank);
+          const active = selBank === bk.id;
+          b.style.background = active ? bk.color : "";
+          b.style.color = active ? "#fff" : "";
+          b.style.borderColor = active ? "transparent" : "";
+          const dot = b.querySelector("span");
+          if (dot) dot.style.background = active ? "#fff" : bk.color;
+        });
+      }));
       body.querySelectorAll("[data-mcat]").forEach((btn) => (btn.onclick = () => {
         selCat = btn.dataset.mcat;
         body.querySelectorAll("[data-mcat]").forEach((b) => {
@@ -1548,10 +1620,10 @@
       if (!Number.isFinite(amt) || amt <= 0 || !title) { showToast("Introduce un importe válido y un concepto"); return; }
       const iso = new Date(dateVal + "T12:00:00").toISOString();
       if (existing) {
-        Object.assign(existing, { title, amount: amt, type: txType, date: iso, categoryId: selCat, note });
+        Object.assign(existing, { title, amount: amt, type: txType, date: iso, categoryId: selCat, bankId: selBank, note });
         showToast("Movimiento actualizado");
       } else {
-        state.transactions.push({ id: uid("tx"), title, amount: amt, type: txType, date: iso, categoryId: selCat, note, createdAt: new Date().toISOString() });
+        state.transactions.push({ id: uid("tx"), title, amount: amt, type: txType, date: iso, categoryId: selCat, bankId: selBank, note, createdAt: new Date().toISOString() });
         showToast("Movimiento añadido");
       }
       saveState(); closeModal(); render();
@@ -2062,6 +2134,58 @@
     wire();
   }
 
+  function openBanksModal() {
+    const banks = Array.isArray(state.banks) && state.banks.length ? state.banks : DEFAULT_BANKS;
+    const html = `
+      <div style="font-size:12px; color:var(--muted);">
+        Renombra tus bancos o añade nuevos para dividir tu balance mensual. Cada gasto o ingreso se asocia al banco elegido.
+      </div>
+      <div id="banks-list" style="display:flex; flex-direction:column; gap:10px;">
+        ${banks.map((b, i) => `
+          <div data-bank-row="${b.id}" style="display:flex; align-items:center; gap:8px;">
+            <input type="color" class="bank-color" value="${b.color}" style="width:38px; height:40px; border:1px solid var(--border); border-radius:10px; padding:2px; background:var(--card-alt); cursor:pointer; flex-shrink:0;" />
+            <input type="text" class="input bank-name" value="${escapeHtml(b.name)}" placeholder="Banco ${i + 1}" style="flex:1; min-width:0; padding:8px 10px;" />
+            ${banks.length > 1 ? `<button type="button" data-remove-bank="${b.id}" class="btn btn-danger" style="padding:8px 10px; flex-shrink:0;">✕</button>` : ""}
+          </div>
+        `).join("")}
+      </div>
+      <button type="button" id="add-bank-btn" class="btn btn-outline">+ Añadir banco</button>
+    `;
+
+    openModal("Gestionar bancos", html, () => {
+      const rows = Array.from(document.querySelectorAll("#banks-list [data-bank-row]"));
+      const updated = rows.map((row) => ({
+        id: row.dataset.bankRow,
+        name: row.querySelector(".bank-name").value.trim() || "Banco",
+        color: row.querySelector(".bank-color").value || "#0D9488"
+      }));
+      if (!updated.length) { showToast("Debes tener al menos un banco"); return; }
+      state.banks = updated;
+      saveState(); closeModal(); render(); showToast("Bancos actualizados");
+    }, "Guardar");
+
+    document.querySelectorAll("[data-remove-bank]").forEach((btn) => (btn.onclick = () => {
+      const id = btn.dataset.removeBank;
+      if ((state.banks || []).length <= 1) { showToast("Debes mantener al menos un banco"); return; }
+      const remaining = state.banks.filter((b) => b.id !== id);
+      const fallbackId = remaining[0].id;
+      (state.transactions || []).forEach((t) => {
+        if (t.bankId === id) t.bankId = fallbackId;
+      });
+      state.banks = remaining;
+      saveState();
+      openBanksModal();
+    }));
+
+    document.getElementById("add-bank-btn").onclick = () => {
+      const palette = ["#0D9488", "#6366F1", "#F59E0B", "#EC4899", "#0EA5E9", "#10B981"];
+      const nextColor = palette[(state.banks || []).length % palette.length];
+      state.banks = [...(state.banks || []), { id: uid("bank"), name: `Banco ${(state.banks || []).length + 1}`, color: nextColor }];
+      saveState();
+      openBanksModal();
+    };
+  }
+
   function openSettingsModal() {
     const startDay = getMonthStartDay();
     const dayOptions = Array.from({ length: 28 }, (_, i) => i + 1)
@@ -2126,6 +2250,7 @@
         <strong>🔒 Privacidad 100% local</strong>
         <div style="color:var(--muted); margin-top:4px;">Tus datos se guardan exclusivamente en este dispositivo (<code style="font-size:11px;">localStorage</code>) y la app funciona sin conexión.</div>
       </div>
+      <button type="button" id="s-banks" class="btn btn-outline">🏦 Gestionar bancos</button>
       <button type="button" id="s-export" class="btn btn-outline">Exportar movimientos a CSV</button>
       <button type="button" id="s-import" class="btn btn-outline">Importar movimientos desde CSV</button>
       <input id="s-import-file" type="file" accept=".csv,text/csv" class="hidden" />
@@ -2186,6 +2311,7 @@
       closeModal();
       showToast("Sesión cerrada");
     };
+    document.getElementById("s-banks").onclick = () => openBanksModal();
     document.getElementById("s-export").onclick = exportCSV;
     const importInput = document.getElementById("s-import-file");
     document.getElementById("s-import").onclick = () => importInput.click();
@@ -2227,6 +2353,7 @@
       render();
     }));
     root.querySelectorAll("[data-open-settings]").forEach((btn) => (btn.onclick = () => openSettingsModal()));
+    root.querySelectorAll("[data-open-banks]").forEach((btn) => (btn.onclick = () => openBanksModal()));
     root.querySelectorAll("[data-quick-add]").forEach((btn) => (btn.onclick = () => openTxModal()));
     root.querySelectorAll("[data-goto]").forEach((btn) => (btn.onclick = () => {
       currentTab = btn.dataset.goto;
